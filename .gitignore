@@ -1,6 +1,59 @@
+# ─── Existants ─────────────────────────────────────────────────────────────
 node_modules/
 screenshots/
 scripts/current.pine
 temp_*
 *.log
 discovery-log.json
+
+# ─── Python cache ──────────────────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+
+# ─── Captures CLI Node (régénérables, ~50KB chacun) ────────────────────────
+# Produits par `node src/cli/index.js ohlcv|data labels|data boxes > nq_*.json`
+nq_*_bars.json
+nq_*_levels.json
+nq_*_boxes.json
+chart_bars.json
+chart_levels.json
+
+# ─── Outputs générés par les skills (PDFs/PNGs régénérables) ───────────────
+skills/*/outputs/*.pdf
+skills/*/outputs/*.png
+skills/*/outputs/_*.py
+# Conserver les dossiers outputs/ même vides (placeholders à versionner)
+!skills/*/outputs/.gitkeep
+
+# ─── Sessions / état Claude Code ───────────────────────────────────────────
+.claude/worktrees/
+.claude/settings.local.json
+# Garder .claude/commands/ versionnés (slash commands projet)
+
+# ─── Dossiers temporaires de travail ───────────────────────────────────────
+tmp/
+
+# ─── Archives sources (extraites ailleurs) ─────────────────────────────────
+*.skill
+*.zip
+*.tar.gz
+
+# ─── OS / éditeurs ─────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ─── Secrets ───────────────────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
