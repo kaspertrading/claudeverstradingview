@@ -822,6 +822,16 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 
 ## Corrections & améliorations
 
+### Session 4 mai 2026 — Fix mapping Section 7 (syn_*_p) selon direction
+
+| Fix | Description |
+|-----|-------------|
+| Bug mapping Section 7 en BAISSIÈRE | Le tableau de synthèse mappait toujours `syn_haus_*` → ligne 1 et `syn_bais_*` → ligne 3, indépendamment de la direction. En BAISSIÈRE, ligne 1 = "SHORT (continuation)" recevait la proba HAUSSIÈRE (et inversement) — affichage incohérent avec les sections 1 / H4 / D1 / M5 |
+| Impact | Visible quand probas asymétriques (ex: 20%/35%/45%) — invisible quand symétriques (33%/33%/33%) — bug latent depuis l'origine du bloc |
+| Fix `generate_pdf.py` | Mapping conditionnel : en HAUSSIÈRE ligne 1 = `syn_haus_*` / ligne 3 = `syn_bais_*` ; en BAISSIÈRE inversé |
+| Convention `syn_*` confirmée | `syn_haus_*` = scénario haussier toujours / `syn_bais_*` = scénario baissier toujours (peu importe direction) — sémantique absolue préservée |
+| Aucun changement run_pdf.py | Le wrapper continue à passer les args sans transformation, le mapping se fait côté generate_pdf.py |
+
 ### Session 1er mai 2026 (4) — Bloc 5B : style rédactionnel narrative causale
 
 | Fix | Description |

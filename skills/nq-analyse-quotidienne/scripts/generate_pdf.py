@@ -1032,23 +1032,42 @@ def generate(args):
 
     # 7 Synthèse
     story += sec('7 / SYNTHÈSE NY A.M. — 15h30–17h30 Paris')
-    dir_label = 'LONG (continuation)' if args.direction == 'HAUSSIÈRE' else 'SHORT (continuation)'
+    # Mapping primaire/inverse selon direction :
+    # - args.syn_haus_* = scénario haussier (peu importe direction)
+    # - args.syn_bais_* = scénario baissier (peu importe direction)
+    # Ligne 1 = scénario PRIMAIRE (aligné direction = continuation)
+    # Ligne 3 = scénario INVERSE (contre-tendance / rebond)
+    if args.direction == 'HAUSSIÈRE':
+        dir_label  = 'LONG (continuation)'
+        inv_label  = 'CONTRE-TENDANCE'
+        primary_trig, primary_cible, primary_p = args.syn_haus_trig, args.syn_haus_cible, args.syn_haus_p
+        inverse_trig, inverse_cible, inverse_p = args.syn_bais_trig, args.syn_bais_cible, args.syn_bais_p
+        primary_default_cible = f'{prices[38.2]} → {prices[50.0]}'
+        inverse_default_cible = f'{prices[61.8]} → {prices[78.6]}'
+    else:
+        dir_label  = 'SHORT (continuation)'
+        inv_label  = 'REBOND'
+        primary_trig, primary_cible, primary_p = args.syn_bais_trig, args.syn_bais_cible, args.syn_bais_p
+        inverse_trig, inverse_cible, inverse_p = args.syn_haus_trig, args.syn_haus_cible, args.syn_haus_p
+        primary_default_cible = f'{prices[61.8]} → {prices[78.6]}'
+        inverse_default_cible = f'{prices[38.2]} → {prices[50.0]}'
     anti_label = 'RANGE / Pull-back'
-    inv_label  = 'CONTRE-TENDANCE' if args.direction == 'HAUSSIÈRE' else 'REBOND'
+    primary_color = C_GREEN if args.direction == 'HAUSSIÈRE' else C_RED
+    inverse_color = C_RED   if args.direction == 'HAUSSIÈRE' else C_GREEN
     synd = [
         ['SCÉNARIO','DÉCLENCHEUR','CIBLE','PROBA'],
-        [cell(dir_label, C_GREEN if args.direction=='HAUSSIÈRE' else C_RED, True),
-         cell(args.syn_haus_trig  or '—', C_WHITE),
-         cell(args.syn_haus_cible or f'{prices[38.2]} → {prices[50.0]}', C_WHITE),
-         cell(args.syn_haus_p or '—', C_GREEN if args.direction=='HAUSSIÈRE' else C_RED, True)],
+        [cell(dir_label, primary_color, True),
+         cell(primary_trig  or '—', C_WHITE),
+         cell(primary_cible or primary_default_cible, C_WHITE),
+         cell(primary_p or '—', primary_color, True)],
         [cell(anti_label, C_YELLOW, True),
          cell(args.syn_range_trig  or '—', C_WHITE),
          cell(args.syn_range_cible or f'{args.day_low:.0f}–{args.day_high:.0f}', C_WHITE),
          cell(args.syn_range_p or '—', C_YELLOW, True)],
-        [cell(inv_label, C_RED if args.direction=='HAUSSIÈRE' else C_GREEN, True),
-         cell(args.syn_bais_trig  or '—', C_WHITE),
-         cell(args.syn_bais_cible or f'{prices[61.8]} → {prices[78.6]}', C_WHITE),
-         cell(args.syn_bais_p or '—', C_RED if args.direction=='HAUSSIÈRE' else C_GREEN, True)],
+        [cell(inv_label, inverse_color, True),
+         cell(inverse_trig  or '—', C_WHITE),
+         cell(inverse_cible or inverse_default_cible, C_WHITE),
+         cell(inverse_p or '—', inverse_color, True)],
     ]
     synt = Table(synd, colWidths=[USABLE*w for w in [0.16, 0.40, 0.28, 0.16]], repeatRows=1)
     synt.setStyle(TableStyle(list(BASE_TS) + [
