@@ -129,7 +129,12 @@ def draw_candlesticks(ax, indices, opens, highs, lows, closes):
         ax.plot([x, x], [l, min(o, c)], color=COLOR_WICK, linewidth=0.8, zorder=2)
 
 
-EXTENSION_KEYS = ("127.2%", "161.8%", "200.0%")
+EXTENSION_KEYS = (
+    # Extensions au-delà du 100% (côté Day Low en HAUSSIÈRE / Day High en BAISSIÈRE)
+    "127.2%", "161.8%", "200.0%",
+    # Extensions au-delà du 0% (côté Day High en HAUSSIÈRE / Day Low en BAISSIÈRE)
+    "-27.2%", "-61.8%", "-100%",
+)
 
 
 def draw_fibo_levels(ax, levels, x_max, price_range, hide_extensions=False):
