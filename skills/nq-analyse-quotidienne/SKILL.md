@@ -166,6 +166,41 @@ Avant d'enregistrer la valeur de `--direction` dans la commande PDF, vérifier :
 - H4 : noter ATR, supports/résistances grisés visibles, position du prix
 - Daily : structure LT, supports clés, dernière bougie
 
+### Confluences Multi-TF (indicateur JCO Swings Trend Multi TF)
+
+Capturé via `data_get_pine_tables` avec `study_filter="JCO Swings Trend"`. Le tableau croise plusieurs indicateurs sur 4 timeframes (15m / 1H / 4H / D) plus une lecture VWAP Daily globale en dernière ligne.
+
+**Structure du tableau :**
+
+```
+              15m       1H        4H        D
+Trend       | x        | x        | x        | x         ← swing trend par TF
+CHoCH       | x        | x        | x        | x         ← change of character
+Liq Sweep   | x        | x        | x        | x         ← liquidité balayée
+Expansion   | x.x      | x.x      | x.x      | x.x       ← amplitude points
+VWAP S      | ?        | VWAP D   | Bull/Bear/?         ← dernière case = VWAP D
+```
+
+**5 indicateurs à intégrer dans les confluences :**
+
+| Indicateur | Lecture | Apport au narratif |
+|---|---|---|
+| **Trend** (Bull (M)/Bull (C)/Bear (M)/Bear (C)/?) | Structure swing par TF | Tendance dominante par horizon |
+| **CHoCH** (Bull/Bear/Cont) | Change of character | Détection rotation structurelle (Bull/Bear = nouveau, Cont = continuation) |
+| **Liq Sweep** (Yes/No) | Balayage liquidité | Yes = potentiel point de retournement (low/high récent sweepé) |
+| **Expansion** (points) | Amplitude swing en cours | Calibration volatilité vs Pre-NY amp |
+| **VWAP D** (Bull/Bear/?) — *dernière case bas-droite* | Baseline structurelle Daily | Anchored VWAP haussière/baissière du jour, sert souvent de magnet/support |
+
+**Règle d'intégration** :
+- Compter les confluences haussières vs baissières sur les 5 indicateurs
+- VWAP D **renforce** ou **affaiblit** le bias Pre-NY selon alignement
+- Exemple : Pre-NY UP + VWAP D Bull + 1H + D Bull (M) = 4 confluences alignées → setup LONG agressif
+- Exemple : Pre-NY UP + VWAP D Bear = divergence majeure → prudence sur LONG, monitorer pullback OTE
+
+**Cas où la confluence VWAP D est critique** :
+- Quand le Trend multi-TF est mixte (?, ?, Bull, Bull) → VWAP D départage
+- Quand 15m/1H sont en divergence court terme avec Daily → VWAP D confirme la baseline
+
 ---
 
 ## Étape 2 — Collecte des news (web search)
@@ -821,6 +856,16 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 ---
 
 ## Corrections & améliorations
+
+### Session 7 mai 2026 — VWAP D ajoutée aux confluences tendance
+
+| Fix | Description |
+|-----|-------------|
+| Indicateur JCO Swings Trend Multi TF étendu | Nouvelle ligne en bas du tableau exposant la VWAP Daily (Bull/Bear/?) — dernière case bas-droite |
+| Nouvelle confluence | VWAP D = baseline structurelle haussière/baissière du jour, distincte du Trend swing — sert souvent de magnet/support |
+| Documentation | Nouvelle sous-section "Confluences Multi-TF" dans l'Étape 1 (lecture des charts/niveaux) — détaille les 5 indicateurs à intégrer (Trend, CHoCH, Liq Sweep, Expansion, VWAP D) |
+| Règle d'intégration | Compter confluences haussières vs baissières ; VWAP D renforce/affaiblit le bias Pre-NY ; critique quand multi-TF mixte ou 15m/1H en divergence court terme |
+| Aucune modif code | Le tableau est lu brut via `data_get_pine_tables`, l'interprétation est dans les narratifs (`SYN_BIAIS`, `H4_STRUCT`, `M5_BIAIS`) |
 
 ### Session 4 mai 2026 — Fix mapping Section 7 (syn_*_p) selon direction
 
