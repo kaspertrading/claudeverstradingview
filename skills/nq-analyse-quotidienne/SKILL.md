@@ -742,11 +742,11 @@ Jours séparés par `§`, chaque jour au format `Label|Texte` :
 - **Texte** (cellule droite, ~82% largeur) : résumé du jour. Sauts de ligne via `\n` → convertis en `<br/>` HTML
 - Pour les **jours futurs** : préfixer par `[À venir]` pour signaler la projection
 
-### Marqueur "◀ auj." automatique
+### Marqueur "‹ auj." automatique
 
 Le jour courant (détecté via `detect_dow(args.date)`) est mis en surbrillance :
 - **Background ambré sombre** (`#1A1408`) sur toute la ligne
-- **Annotation "◀ auj."** en italique gold sous le label du jour
+- **Annotation "‹ auj."** en italique gold sous le label du jour
 
 Cette détection est automatique et ne nécessite aucune configuration.
 
@@ -860,6 +860,16 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 
 ## Corrections & améliorations
 
+### Session 11 mai 2026 (ter) — Fix marqueur "◀ auj." (tofu Geometric Shapes)
+
+| Fix | Description |
+|-----|-------------|
+| Bug résiduel | Le caractère `◀` (U+25C0 BLACK LEFT-POINTING TRIANGLE) du marqueur "auj." dans bloc 5B (NQ) et headers DAYS (earnings) s'affichait en tofu — bloc Geometric Shapes pas couvert par WinAnsi/CP1252 |
+| Solution | Remplacement `◀ auj.` → `‹ auj.` (U+2039 SINGLE LEFT-POINTING ANGLE QUOTATION MARK, dans CP1252 = 100% sûr Helvetica) |
+| Fichiers modifiés | `generate_pdf.py` ligne 952 (rendu hardcoded), `earnings_template.py` ligne 51 (default DAYS), `_run_week.py` (wrapper test) |
+| EMOJI_MAP étendu | Ajout `◀ → ‹ gold` + `▶ → › gold` en filet de sécurité si user met ces chars dans labels |
+| Leçon | Tous les chars Unicode BMP ne sont pas garantis dans Helvetica WinAnsi — Geometric Shapes (◀▶▲▼◆●■), Stars (★☆), Card suits (♥♦♠♣) peuvent ou non rendre. Privilégier CP1252 + tester avant de confirmer |
+
 ### Session 11 mai 2026 (bis) — Fix tofu emojis (substitution BMP colorée)
 
 | Fix | Description |
@@ -918,7 +928,7 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 | Fix | Description |
 |-----|-------------|
 | Bug détection jour courant | `detect_dow("1er Mai 2026")` retournait `'Mercredi'` (fallback) au lieu de `'Vendredi'` — la regex `\d{1,2}\s+` exigeait un espace immédiat après les chiffres, rejetant "1er", "2nd", "3e", "21ème" |
-| Impact concret | Bloc 5B marquait le mauvais jour avec "◀ auj." (mercredi 29 au lieu de vendredi 1er) |
+| Impact concret | Bloc 5B marquait le mauvais jour avec "‹ auj." (mercredi 29 au lieu de vendredi 1er) |
 | Fix regex | Ajout `(?:er\|nde\|nd\|ème\|e)?` après `\d{1,2}` pour absorber les suffixes ordinaux français optionnels |
 | Cas couverts validés | "1er", "2nd", "2nde", "3e", "21ème" + format standard "29" sans suffixe |
 
@@ -930,7 +940,7 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 | Placement | Après le bloc 5A (même page si possible, sinon page suivante via `KeepTogether`) |
 | Paramètre `--week_synthese` | Format unifié `Label\|Texte § Label\|Texte § ...`. Optionnel — si vide, le bloc 5B n'apparaît pas |
 | Paramètre `--week_synthese_titre` | Titre du bloc, défaut `5B / SYNTHÈSE DE LA SEMAINE` |
-| Marqueur "◀ auj." automatique | Détection du jour courant via `detect_dow(args.date)` → background ambré + annotation gold |
+| Marqueur "‹ auj." automatique | Détection du jour courant via `detect_dow(args.date)` → background ambré + annotation gold |
 | Style cohérent | Pastille gold ●, label gold bold, texte blanc, barre verticale gold à gauche, alternance panel/dark |
 | Renommage bloc 5 → 5A | Le bloc Earnings est désormais `5A` (titre par défaut `5A / RÉSULTATS ENTREPRISES`) |
 

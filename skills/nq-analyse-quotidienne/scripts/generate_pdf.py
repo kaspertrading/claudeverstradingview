@@ -85,6 +85,9 @@ EMOJI_MAP = {
     # Paix / désescalade
     "🕊️": ("◆",  "#4CAF7D"),  # losange vert (paix)
     "🕊":  ("◆",  "#4CAF7D"),
+    # Flèches Geometric Shapes (pas dans CP1252) → angle quotes
+    "◀":  ("‹",  "#F0B429"),  # left-pointing
+    "▶":  ("›",  "#F0B429"),  # right-pointing
 }
 
 
@@ -944,12 +947,13 @@ def generate(args):
                 # Détecter si c'est le jour courant (ex. "Mardi 28" contient "Mardi")
                 is_today = current_dow and current_dow.lower() in label.lower()
 
-                # Cellule gauche : pastille + label + éventuellement "◀ auj."
+                # Cellule gauche : pastille + label + éventuellement "‹ auj."
+                # (◀ U+25C0 pas dans CP1252 → ‹ U+2039 est safe Helvetica)
                 left_lines = [
                     f'<font color="#F0B429">●</font>  <b>{replace_emojis(label)}</b>',
                 ]
                 if is_today:
-                    left_lines.append('<font color="#F0B429" size="7">◀ auj.</font>')
+                    left_lines.append('<font color="#F0B429" size="7">‹ auj.</font>')
                 left_para = Paragraph('<br/>'.join(left_lines), S_DAY_LBL)
 
                 # Cellule droite : texte du jour (avec retours \n convertis en <br/>)

@@ -46,9 +46,9 @@ PNG_DPI    = 300   # résolution pour intégration A4 — ne pas descendre sous 
 # Colonne mise en évidence (0=lun … 4=ven) — généralement le jour actuel
 TODAY_COL = 0
 
-# En-têtes des 5 colonnes — ajouter "\n◀ auj." sur la colonne du jour actuel
+# En-têtes des 5 colonnes — ajouter "\n‹ auj." sur la colonne du jour actuel
 DAYS = [
-    "Lun JJ\n◀ auj.",   # modifier JJ
+    "Lun JJ\n‹ auj.",   # modifier JJ
     "Mar JJ",
     "Mer JJ",
     "Jeu JJ",
