@@ -860,6 +860,18 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 
 ## Corrections & améliorations
 
+### Session 11 mai 2026 (bis) — Fix tofu emojis (substitution BMP colorée)
+
+| Fix | Description |
+|-----|-------------|
+| Bug rendu emojis | Helvetica/Times built-in ReportLab n'ont pas les glyphs Unicode astral (U+1F000+) → tous les emojis (🟢 🔴 🎯 ⚡ 🛡️ 📉 🛢️ 📊 etc.) s'affichaient en carrés `.notdef` de la couleur du texte |
+| Solution adoptée (Option A) | Table `EMOJI_MAP` dans `generate_pdf.py` mappant chaque emoji → `(symbole_BMP, couleur_HTML)` ; helper `replace_emojis()` qui scan/substitue avec `<font color="...">{sym}</font>` |
+| Symboles BMP utilisés | ● (cercle), ▲▼ (triangles direction), ◆ (losange), ■ (carré), ★ (étoile), ✓✗ (check/croix), ► (flèche), ♥ (cœur) — tous supportés par Helvetica natif |
+| Couleurs sémantiques | 🟢→●vert / 🔴→●rouge / ⚠️→▲gold / 🎯→◆gold / ⚡→★orange / 🛡️→■blanc / 📉→▼rouge / 🚀→▲vert / ✅→✓vert / 🛢️→◆gris / 📊→◆blanc / 📅→►gold / drapeaux→◆coloré |
+| Application systématique | Modifié `cell()` pour appliquer auto sur tous les rendus tableaux + ciblage explicite sur Paragraph(args.X) directs (syn_biais/setup/cibles, bandeau, synthese legacy, CAT bullets, WEEK_SYNTHESE, SYNTHESE_BULLETS) |
+| Zero dépendance externe | Pas de TTF supplémentaire à installer, fonctionne immédiatement sur tous les setups Windows/Mac/Linux |
+| Contrepartie | Visuel moins « moderne » qu'emoji color, mais cohérent avec thème dark/gold du PDF et plus pro |
+
 ### Session 11 mai 2026 — Section 7 refondue en bullets synthétiques
 
 | Fix | Description |

@@ -29,6 +29,78 @@ C_GREEN = colors.HexColor('#4CAF7D')
 C_ORANGE= colors.HexColor('#F97316')
 C_YELLOW= colors.HexColor('#FBBF24')
 
+# ── EMOJI → BMP coloré (Helvetica ne supporte pas les emojis Unicode astral) ──
+# Substitution par symboles BMP simples + couleur HTML <font color="...">
+# Garde la sémantique visuelle (icône + couleur) sans rendu "tofu" carré ".notdef"
+EMOJI_MAP = {
+    # Direction principale
+    "🟢": ("●",  "#4CAF7D"),  # cercle vert
+    "🔴": ("●",  "#E05252"),  # cercle rouge
+    # Alertes / signaux
+    "⚠️": ("▲",  "#F0B429"),  # triangle gold (warning)
+    "⚠":  ("▲",  "#F0B429"),  # variante sans VS
+    "⛔": ("✗",  "#E05252"),  # croix rouge (stop)
+    "🔻": ("▼",  "#E05252"),  # flèche bas rouge
+    "📉": ("▼",  "#E05252"),  # idem (chart down)
+    "📈": ("▲",  "#4CAF7D"),  # flèche haut vert
+    "🚀": ("▲",  "#4CAF7D"),  # rocket = montée
+    # Setup / cibles
+    "🎯": ("◆",  "#F0B429"),  # losange gold (target)
+    "🛡️": ("■",  "#E8E8E8"),  # carré blanc (shield)
+    "🛡":  ("■",  "#E8E8E8"),
+    # Catalyseurs / events
+    "⚡": ("★",  "#F97316"),  # étoile orange (binary)
+    "🔥": ("★",  "#F97316"),  # idem (hot)
+    "📅": ("►",  "#F0B429"),  # flèche pointe gold (calendar)
+    "⏭️": ("►",  "#787B86"),  # flèche grise (next/upcoming)
+    "⏭":  ("►",  "#787B86"),
+    "💡": ("●",  "#F0B429"),  # cercle gold (idée)
+    # Validation
+    "✅": ("✓",  "#4CAF7D"),  # check vert
+    "❌": ("✗",  "#E05252"),  # croix rouge
+    "✓":  ("✓",  "#4CAF7D"),  # déjà BMP, on s'assure de la couleur (utilisé en news ✓ heure)
+    "✗":  ("✗",  "#E05252"),  # idem
+    "★":  ("★",  "#F0B429"),  # déjà BMP, gold (news ★ à venir)
+    "💚": ("♥",  "#4CAF7D"),  # coeur vert
+    "🏆": ("★",  "#F0B429"),  # étoile gold (trophée)
+    # Secteurs / thèmes
+    "🛢️": ("◆",  "#787B86"),  # losange gris (oil)
+    "🛢":  ("◆",  "#787B86"),
+    "💰": ("◆",  "#F0B429"),  # losange gold (money)
+    "📊": ("◆",  "#E8E8E8"),  # losange blanc (data/chart)
+    "💼": ("◆",  "#1565C0"),  # losange bleu (finance)
+    "🏦": ("■",  "#1565C0"),  # carré bleu (banque)
+    "🍎": ("●",  "#E05252"),  # cercle rouge (Apple)
+    "🎬": ("●",  "#BF360C"),  # cercle corail (cinéma/streaming)
+    "🛍️": ("●",  "#F97316"),  # cercle orange (shopping)
+    "🛍":  ("●",  "#F97316"),
+    "✈️": ("►",  "#E8E8E8"),  # flèche blanche (avion)
+    "✈":  ("►",  "#E8E8E8"),
+    "🎤": ("◆",  "#F0B429"),  # losange gold (mic)
+    # Drapeaux → losanges colorés
+    "🇮🇷": ("◆",  "#E05252"),  # rouge (Iran)
+    "🇪🇺": ("◆",  "#2962FF"),  # bleu (UE)
+    "🇺🇸": ("◆",  "#2962FF"),  # bleu (US)
+    "🔵": ("●",  "#2962FF"),
+    # Paix / désescalade
+    "🕊️": ("◆",  "#4CAF7D"),  # losange vert (paix)
+    "🕊":  ("◆",  "#4CAF7D"),
+}
+
+
+def replace_emojis(text):
+    """Remplace les emojis Unicode astral par symboles BMP colorés (HTML font color).
+    Helvetica/Times built-in ReportLab n'ont pas les glyphs emoji → tofu carré.
+    Cette fonction applique la table EMOJI_MAP. Idempotente (string sans emoji passe inchangé).
+    À appeler sur tout passage user-fourni avant rendu Paragraph."""
+    if not text:
+        return text
+    for emoji, (sym, col) in EMOJI_MAP.items():
+        if emoji in text:
+            text = text.replace(emoji, f'<font color="{col}">{sym}</font>')
+    return text
+
+
 PAGE_W, PAGE_H = A4
 MARGIN  = 1.8 * cm
 USABLE  = PAGE_W - 2 * MARGIN
@@ -84,7 +156,8 @@ def sec_with_chart(txt, chart_path, usable_w, ratio=780/1536):
         return header
 
 def cell(txt, color=C_WHITE, bold=False, size=8):
-    return Paragraph(txt, sty(f'c{id(txt)}', fontSize=size, textColor=color,
+    # replace_emojis appliqué pour éviter les tofu carrés (Helvetica n'a pas les glyphs emoji)
+    return Paragraph(replace_emojis(txt), sty(f'c{id(txt)}', fontSize=size, textColor=color,
                                leading=size+3,
                                fontName='Helvetica-Bold' if bold else 'Helvetica'))
 
@@ -330,7 +403,7 @@ def generate(args):
 
         # Bloc 1 : Biais (encadré coloré direction)
         if args.syn_biais:
-            story.append(Paragraph(f'BIAIS : {args.syn_biais}', S_SYN_BIAIS))
+            story.append(Paragraph(f'BIAIS : {replace_emojis(args.syn_biais)}', S_SYN_BIAIS))
             story.append(Spacer(1, 3))
 
         # Bloc 2 : Setup + Cibles (panneau gris)
@@ -338,12 +411,12 @@ def generate(args):
         if args.syn_setup:
             setup_rows.append([
                 Paragraph('SETUP', S_SYN_LBL),
-                Paragraph(args.syn_setup, S_SYN_TXT),
+                Paragraph(replace_emojis(args.syn_setup), S_SYN_TXT),
             ])
         if args.syn_cibles:
             setup_rows.append([
                 Paragraph('CIBLES', S_SYN_LBL),
-                Paragraph(args.syn_cibles, S_SYN_TXT),
+                Paragraph(replace_emojis(args.syn_cibles), S_SYN_TXT),
             ])
         if setup_rows:
             tbl_setup = Table(setup_rows, colWidths=[USABLE * 0.10, USABLE * 0.90])
@@ -395,7 +468,7 @@ def generate(args):
             """Mini-table verticale des bullets pour une catégorie."""
             if not items:
                 return Table([['']], colWidths=[col_width])
-            rows = [[Paragraph(f'{icon}  {txt}', S_SYN_BUL)] for icon, txt in items]
+            rows = [[Paragraph(f'{replace_emojis(icon)}  {replace_emojis(txt)}', S_SYN_BUL)] for icon, txt in items]
             inner = Table(rows, colWidths=[col_width])
             inner.setStyle(TableStyle([
                 ('VALIGN',       (0, 0), (-1, -1), 'TOP'),
@@ -461,7 +534,7 @@ def generate(args):
             story.append(Spacer(1, 4))
     else:
         # Fallback : ancien bandeau simple 1 ligne
-        story.append(Paragraph(args.bandeau, S_BANDEAU))
+        story.append(Paragraph(replace_emojis(args.bandeau), S_BANDEAU))
         story.append(Spacer(1, 4))
 
     # ── 1. CONTEXTE ───────────────────────────────────────────────────────────
@@ -873,14 +946,14 @@ def generate(args):
 
                 # Cellule gauche : pastille + label + éventuellement "◀ auj."
                 left_lines = [
-                    f'<font color="#F0B429">●</font>  <b>{label}</b>',
+                    f'<font color="#F0B429">●</font>  <b>{replace_emojis(label)}</b>',
                 ]
                 if is_today:
                     left_lines.append('<font color="#F0B429" size="7">◀ auj.</font>')
                 left_para = Paragraph('<br/>'.join(left_lines), S_DAY_LBL)
 
                 # Cellule droite : texte du jour (avec retours \n convertis en <br/>)
-                text_html = text.replace('\n', '<br/>')
+                text_html = replace_emojis(text).replace('\n', '<br/>')
                 right_para = Paragraph(text_html, S_DAY_TXT)
 
                 # Background différencié pour le jour courant
@@ -1110,8 +1183,11 @@ def generate(args):
 
             rows = []
             for emoji, label, texte in bullet_data:
-                html = (f'<font color="#F0B429">{emoji}  <b>{label}</b></font>'
-                        f' &nbsp;&mdash;&nbsp; {texte}')
+                # Emoji rendu via EMOJI_MAP (couleur native), label gold gras, texte blanc
+                emoji_html = replace_emojis(emoji)
+                texte_html = replace_emojis(texte)
+                html = (f'{emoji_html}  <font color="#F0B429"><b>{label}</b></font>'
+                        f' &nbsp;&mdash;&nbsp; {texte_html}')
                 rows.append([Paragraph(html, S_BULLET)])
 
             bullets_tbl = Table(rows, colWidths=[USABLE])
@@ -1132,10 +1208,10 @@ def generate(args):
             story.append(Paragraph(fg_line, S_SYNTHESE))
         else:
             # bullets parse vide → fallback legacy
-            story.append(Paragraph(f'{args.synthese}  |  {fg_line}', S_SYNTHESE))
+            story.append(Paragraph(f'{replace_emojis(args.synthese)}  |  {fg_line}', S_SYNTHESE))
     else:
         # Mode legacy : paragraphe mono-bloc
-        story.append(Paragraph(f'{args.synthese}  |  {fg_line}', S_SYNTHESE))
+        story.append(Paragraph(f'{replace_emojis(args.synthese)}  |  {fg_line}', S_SYNTHESE))
 
     doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
     print(f'OK → {OUTPUT}')
