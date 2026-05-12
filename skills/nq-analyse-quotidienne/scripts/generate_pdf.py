@@ -1093,7 +1093,49 @@ def generate(args):
                          fontName='Helvetica-Bold', backColor=colors.HexColor('#1A0000'),
                          borderPadding=5)
 
-    story.append(Paragraph(f'{args.synthese}  |  {fg_line}', S_SYNTHESE))
+    # Mode bullets (recommandé) : --synthese_bullets prioritaire, format "emoji|label|texte § ..."
+    # Fallback : --synthese paragraphe mono-bloc (legacy)
+    if args.synthese_bullets:
+        bullets_raw = [b.strip() for b in args.synthese_bullets.split('§') if b.strip()]
+        bullet_data = []
+        for raw in bullets_raw:
+            parts = raw.split('|', 2)  # split max 2 fois pour préserver | dans texte
+            if len(parts) == 3:
+                bullet_data.append((parts[0].strip(), parts[1].strip(), parts[2].strip()))
+
+        if bullet_data:
+            # Style bullets : emoji + label gold bold inline + texte blanc
+            S_BULLET = sty('SBUL', fontSize=8.5, textColor=C_WHITE, leading=13,
+                           fontName='Helvetica')
+
+            rows = []
+            for emoji, label, texte in bullet_data:
+                html = (f'<font color="#F0B429">{emoji}  <b>{label}</b></font>'
+                        f' &nbsp;&mdash;&nbsp; {texte}')
+                rows.append([Paragraph(html, S_BULLET)])
+
+            bullets_tbl = Table(rows, colWidths=[USABLE])
+            bullets_tbl.setStyle(TableStyle([
+                ('VALIGN',       (0, 0), (-1, -1), 'TOP'),
+                ('TOPPADDING',   (0, 0), (-1, -1), 5),
+                ('BOTTOMPADDING',(0, 0), (-1, -1), 5),
+                ('LEFTPADDING',  (0, 0), (-1, -1), 8),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 8),
+                ('LINEBEFORE',   (0, 0), (0, -1), 2, C_GOLD),
+                ('BACKGROUND',   (0, 0), (-1, -1), C_PANEL),
+                ('GRID',         (0, 0), (-1, -1), 0.3, C_BORDER),
+            ]))
+            story.append(bullets_tbl)
+            story.append(Spacer(1, 6))
+
+            # F&G ligne en bandeau coloré direction (cohérent avec PDF)
+            story.append(Paragraph(fg_line, S_SYNTHESE))
+        else:
+            # bullets parse vide → fallback legacy
+            story.append(Paragraph(f'{args.synthese}  |  {fg_line}', S_SYNTHESE))
+    else:
+        # Mode legacy : paragraphe mono-bloc
+        story.append(Paragraph(f'{args.synthese}  |  {fg_line}', S_SYNTHESE))
 
     doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
     print(f'OK → {OUTPUT}')
@@ -1139,7 +1181,9 @@ if __name__ == '__main__':
                         help='Catalyseurs binary/à venir format "icône|texte" séparés par §.')
     parser.add_argument('--syn_cat_binary_titre', default='CATALYSEURS BINARY À VENIR',
                         help='Titre colonne catalyseurs binary.')
-    parser.add_argument('--synthese',  required=True,  help='Texte bandeau synthèse bas de page 4')
+    parser.add_argument('--synthese',  required=True,  help='Texte bandeau synthèse bas de page 4 (legacy mono-bloc, fallback si --synthese_bullets vide)')
+    parser.add_argument('--synthese_bullets', default='',
+                        help='Synthèse bullets format "emoji|label|texte § emoji|label|texte § ...". Si fourni → mode bullets (recommandé). Sinon fallback paragraphe mono-bloc.')
     # Volatilité TF intro
     parser.add_argument('--h4_vol_label', default='', help='Ex: "FORTE ★★★★"')
     parser.add_argument('--h4_vol_info',  default='', help='Détail ligne H4 tableau volatilité')

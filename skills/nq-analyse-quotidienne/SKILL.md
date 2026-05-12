@@ -424,23 +424,26 @@ pour la session de trading. Respecter scrupuleusement les minima ci-dessous.
   - Gestion du SL (au-dessus/en-dessous de quel niveau)
   - Recommandation de size (réduite si pré-events binaires)
 
-### Section 7 — Synthèse finale (`--synthese`)
+### Section 7 — Synthèse finale
 
-**Minimum 8-12 lignes** récapitulant :
+**Mode RECOMMANDÉ : bullets synthétiques (`--synthese_bullets`)**
 
-1. **Direction confirmée** + amplitude Pre-NY en points
-2. **Catalyseurs négatifs principaux** (3 minimum, chiffrés)
-3. **Catalyseurs positifs** s'il y en a
-4. **Setup prioritaire** :
-   - Type (SHORT/LONG)
-   - Niveaux d'entrée précis (38.2%, 50%, 61.8% chiffrés)
-   - Zone OTE inversée si baissière
-   - Mur de résistance/support
-5. **Cibles chiffrées** : 3 niveaux (proche, moyen, étendu)
-6. **Setup alternatif** (rebond/pullback) avec déclencheur et cibles
-7. **Catalyseurs binaires à surveiller** : earnings AMC, FOMC, etc.
-8. **Gestion du risque** : size, SL strict
-9. **Lecture sentiment** : F&G, VIX, momentum
+5-6 bullets max, format `emoji|label|texte § ...`, lisibles d'un coup d'œil. Le contenu détaillé est déjà dans les sections amont (1/Contexte, H4/D1/M5, 5A/5B), donc la Section 7 doit synthétiser **les 5-6 points majeurs à retenir/surveiller**, pas dupliquer.
+
+**Convention emojis suggérée** :
+- 🟢 / 🔴 : direction principale (couleur selon HAUSSIÈRE/BAISSIÈRE)
+- ⚠️ : alerte / divergence / signal d'attention
+- 🎯 : setup primaire avec niveaux d'entrée + SL + cibles
+- 🔴 / 🟢 : setup ALT (couleur inverse de la direction)
+- ⚡ : catalyseurs binaires à venir (CPI, earnings, FOMC)
+- 🛡️ : gestion risque (size, monitoring, close)
+- 💡 / 📅 : lecture stratégique ou timing si pertinent
+
+**Style visuel** : pastille gold inline, label en gold gras inline, texte en blanc, fond panel gris, barre verticale gold à gauche (cohérent avec bloc 5B).
+
+**Mode LEGACY : paragraphe mono-bloc (`--synthese`)**
+
+Conservé pour rétrocompatibilité. Si `--synthese_bullets` est vide, fallback sur le paragraphe long classique (8-12 lignes récapitulatives). Déconseillé — moins lisible et redondant avec sections amont.
 
 ### Synthèse enrichie page 1 (`--syn_biais`, `--syn_setup`, etc.)
 
@@ -856,6 +859,17 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 ---
 
 ## Corrections & améliorations
+
+### Session 11 mai 2026 — Section 7 refondue en bullets synthétiques
+
+| Fix | Description |
+|-----|-------------|
+| Problème identifié | Section 7 (paragraphe mono-bloc 15-20 lignes) trop dense, difficile à lire d'un coup d'œil, redondance avec sections amont (1/Contexte, H4/D1/M5, 5A/5B) |
+| Nouveau mode bullets | `--synthese_bullets` format `emoji\|label\|texte § ...` — 5-6 bullets max, label gold bold inline, texte blanc, barre verticale gold à gauche, fond panel |
+| Wrapper run_pdf.py | Nouvelle var `SYNTHESE_BULLETS = [(emoji, label, texte), ...]` + helper `synthese_bullets_to_string()` ; ancien `SYNTHESE` conservé pour fallback |
+| Rétrocompatibilité | Si `--synthese_bullets` vide → fallback paragraphe mono-bloc legacy via `--synthese` |
+| Convention emojis | 🟢/🔴 direction, ⚠️ divergence, 🎯 setup primaire, 🔴/🟢 setup ALT, ⚡ catalyseurs, 🛡️ gestion risque |
+| Bandeau F&G | Conservé sous les bullets en couleur direction (vert/rouge) — cohérence visuelle préservée |
 
 ### Session 7 mai 2026 — VWAP D ajoutée aux confluences tendance
 
