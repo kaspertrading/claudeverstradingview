@@ -860,6 +860,15 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 
 ## Corrections & améliorations
 
+### Session 11 mai 2026 (4) — Section 7 wrap KeepTogether (page unique)
+
+| Fix | Description |
+|-----|-------------|
+| Demande | Forcer la Section 7 (Synthèse NY AM) à rester sur une seule page — c'est le résumé du document, indissociable visuellement |
+| Solution | Tous les flowables de la Section 7 (header `sec()` + tableau scénarios + bullets/paragraphe + bandeau F&G) collectés dans une liste `section7`, puis `story.append(KeepTogether(section7))` à la fin |
+| Comportement | ReportLab essaie de garder la section sur une seule page ; si elle déborde (cas extrême avec très long `--synthese` legacy), un page break propre intervient en début de section au lieu de couper au milieu |
+| Aucun changement d'API | Pas de nouveau paramètre, comportement transparent pour le wrapper `run_pdf.py` |
+
 ### Session 11 mai 2026 (ter) — Fix marqueur "◀ auj." (tofu Geometric Shapes)
 
 | Fix | Description |

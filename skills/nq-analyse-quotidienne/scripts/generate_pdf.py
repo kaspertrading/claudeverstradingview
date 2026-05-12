@@ -1107,8 +1107,10 @@ def generate(args):
     ]))
     story.append(m5t)
 
-    # 7 Synthèse
-    story += sec('7 / SYNTHÈSE NY A.M. — 15h30–17h30 Paris')
+    # 7 Synthèse — KeepTogether pour garder toute la section sur une seule page
+    # (résumé du document, indissociable visuellement)
+    section7 = []
+    section7 += sec('7 / SYNTHÈSE NY A.M. — 15h30–17h30 Paris')
     # Mapping primaire/inverse selon direction :
     # - args.syn_haus_* = scénario haussier (peu importe direction)
     # - args.syn_bais_* = scénario baissier (peu importe direction)
@@ -1153,8 +1155,8 @@ def generate(args):
         ('BOTTOMPADDING', (0,0), (-1,-1), 6),
         ('WORDWRAP',      (0,0), (-1,-1), True),
     ]))
-    story.append(synt)
-    story.append(Spacer(1,6))
+    section7.append(synt)
+    section7.append(Spacer(1,6))
 
     fg_line = (f'Fear & Greed : {args.fg_score} {args.fg_zone.upper()} — '
                + ('marge haussière disponible avant surchauffe (>80)'
@@ -1205,17 +1207,20 @@ def generate(args):
                 ('BACKGROUND',   (0, 0), (-1, -1), C_PANEL),
                 ('GRID',         (0, 0), (-1, -1), 0.3, C_BORDER),
             ]))
-            story.append(bullets_tbl)
-            story.append(Spacer(1, 6))
+            section7.append(bullets_tbl)
+            section7.append(Spacer(1, 6))
 
             # F&G ligne en bandeau coloré direction (cohérent avec PDF)
-            story.append(Paragraph(fg_line, S_SYNTHESE))
+            section7.append(Paragraph(fg_line, S_SYNTHESE))
         else:
             # bullets parse vide → fallback legacy
-            story.append(Paragraph(f'{replace_emojis(args.synthese)}  |  {fg_line}', S_SYNTHESE))
+            section7.append(Paragraph(f'{replace_emojis(args.synthese)}  |  {fg_line}', S_SYNTHESE))
     else:
         # Mode legacy : paragraphe mono-bloc
-        story.append(Paragraph(f'{replace_emojis(args.synthese)}  |  {fg_line}', S_SYNTHESE))
+        section7.append(Paragraph(f'{replace_emojis(args.synthese)}  |  {fg_line}', S_SYNTHESE))
+
+    # Wrap toute la section 7 dans KeepTogether → empêche le découpage inter-pages
+    story.append(KeepTogether(section7))
 
     doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
     print(f'OK → {OUTPUT}')
