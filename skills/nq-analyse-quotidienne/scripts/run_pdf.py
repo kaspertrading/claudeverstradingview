@@ -7,39 +7,108 @@ USAGE :
   3. python skills/nq-analyse-quotidienne/scripts/run_pdf.py
 """
 
+import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone, date
+
+
+# ════════════════════════════════════════════════════════════════════════════
+#  HELPER — Auto-calcul SOMME_AMP_5J pour bloc 2B (depuis 18 mai 2026)
+# ════════════════════════════════════════════════════════════════════════════
+
+def compute_somme_amp_5j(h1_bars_path=None, today=None):
+    """Calcule la somme des amplitudes (high-low) des sessions NY AM 15h30-22h Paris
+    sur les 5 derniers jours ouvrés (excluant aujourd'hui).
+
+    Lit le fichier nq_h1_bars.json (300 bars H1, créé par le pipeline /analyse-nq).
+    Filtre les heures UTC 13h-19h (= 15h-21h Paris en heure d'été, approxime 15h30-22h).
+
+    Retourne 0.0 en cas d'erreur (fallback ancienne formule FIBO_COEFF × amp_ny).
+    """
+    if h1_bars_path is None:
+        # Chemin par défaut : racine du repo claudeverstradingview
+        repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        repo = os.path.dirname(repo)  # remonte de scripts/ → skill/ → skills/ → repo
+        h1_bars_path = os.path.join(repo, "nq_h1_bars.json")
+
+    if not os.path.exists(h1_bars_path):
+        return 0.0
+
+    if today is None:
+        today = date.today()
+
+    try:
+        with open(h1_bars_path, "r", encoding="utf-8") as fh:
+            bars = json.load(fh).get("bars", [])
+        if not bars:
+            return 0.0
+
+        # Filtrer sessions NY AM : UTC 13h-19h inclus (= 15h-21h Paris été)
+        # NB: en hiver Paris=UTC+1, donc 15h Paris = 14h UTC → utiliser 14h-20h ?
+        # On approxime 13-19 UTC qui couvre la majorité du NY AM RTH dans les 2 cas.
+        sessions = {}
+        for b in bars:
+            ts = datetime.fromtimestamp(b["time"], tz=timezone.utc)
+            if 13 <= ts.hour < 20:
+                d = ts.date()
+                sessions.setdefault(d, []).append(b)
+
+        # 5 derniers jours ouvrés AVANT aujourd'hui
+        weekday_dates = sorted([d for d in sessions.keys()
+                                if d < today and d.weekday() < 5])
+        if len(weekday_dates) < 5:
+            return 0.0  # pas assez de jours, fallback
+        last_5 = weekday_dates[-5:]
+
+        total = 0.0
+        for d in last_5:
+            day_bars = sessions[d]
+            high = max(b["high"] for b in day_bars)
+            low  = min(b["low"]  for b in day_bars)
+            total += (high - low)
+
+        return round(total, 2)
+    except Exception:
+        return 0.0
+
 
 # ════════════════════════════════════════════════════════════════════════════
 #  DONNÉES DU JOUR — à remplir
 # ════════════════════════════════════════════════════════════════════════════
 
-DATE        = "11 Mai 2026"
-DATE_FILE   = "11mai2026"
+DATE        = "15 Mai 2026"
+DATE_FILE   = "15mai2026"
 HEURE       = "15h00"
 
-DIRECTION   = "HAUSSIÈRE"          # depuis dashboard JCO Direction Pre-NY UP ▲
-DAY_HIGH    = 29398.19             # = 0% (extrémité RÉCENTE en HAUSSIÈRE)
-DAY_LOW     = 29224.69             # = 100% (extrémité ANCIENNE en HAUSSIÈRE)
-DAY_OPEN    = 29323.19             # Midnight NY proxy
-PRICE_NOW   = 29300.32
-MIDNIGHT_NY = 29323.19
-PRE_NY_AMP  = 173.5
-PRE_NY_QUAL = "FAIBLE"
+DIRECTION   = "BAISSIÈRE"          # depuis dashboard JCO Direction Pre-NY DOWN ▼
+DAY_HIGH    = 29731.94             # = 100% (extrémité ANCIENNE en BAISSIÈRE)
+DAY_LOW     = 29141.82             # = 0% (extrémité RÉCENTE confirme BAISSIÈRE)
+DAY_OPEN    = 29562.69             # Midnight NY proxy
+PRICE_NOW   = 29180.57
+MIDNIGHT_NY = 29562.69
+PRE_NY_AMP  = 590.1
+PRE_NY_QUAL = "FORTE"
 PRE_NY_MODE = "Dynamique"
 
-# Probabilités scénarios (somme = 100) — recalibrées sur signaux saturation
-PROBAS = {"haus": 40, "range": 40, "bais": 20}
+# Bloc 2B — Nouvelle formule (18 mai 2026)
+# Auto-calculé depuis nq_h1_bars.json (5 dernières sessions NY AM 15h30-22h Paris)
+# Override manuel possible : SOMME_AMP_5J = 1234.5  # valeur en points
+# Si = 0 (auto échoue ou fichier absent) → fallback ancienne formule FIBO_COEFF × amp_ny
+SOMME_AMP_5J = compute_somme_amp_5j()
+
+# Probabilités scénarios (somme = 100)
+PROBAS = {"haus": 25, "range": 25, "bais": 50}
 
 # Fear & Greed
-FG_SCORE = 67
+FG_SCORE = 58
 FG_ZONE  = "Greed"
 FG_HISTORY = [
-    ("Aujourd hui", 67, "Greed"),
-    ("Veille",      69, "Greed"),
+    ("Aujourd hui", 58, "Greed"),
+    ("Veille",      66, "Greed"),
     ("1 sem.",      69, "Greed"),
-    ("1 mois",      32, "Fear"),
+    ("1 mois",      48, "Neutral"),
 ]
 
 # Bloc 5A — Image earnings (skill earnings-nasdaq, semaine 11-15 mai)
@@ -48,20 +117,20 @@ EARNINGS_IMAGE_PATH = r"C:\Users\jcornier\claudeverstradingview\skills\earnings-
 # Bloc 5B — Synthèse semaine jour-par-jour (convention narrative causale)
 WEEK_SYNTHESE = [
     ("Lundi 11",
-     "Pre-NY UP 173.5 pts FAIBLE après vendredi euphorique (+2.35% Nasdaq, 6ème semaine consécutive). Sea Ltd + HUYA AMC mineurs.\n"
-     "→ Lundi de positionnement avant CPI demain : signaux saturation s'accumulent (VWAP D Bear, pos_14d 97%, P(expl) 12%, F&G 67) — le marché stocke ses gains avant le test inflation."),
+     "Pre-NY UP 173 pts FAIBLE attentiste, divergence VWAP D Bear (avertissement précoce). pos_14d 97% saturation extrême.\n"
+     "→ La divergence VWAP D Bear lundi était le signal avant-coureur — confirmée mardi par CPI hot."),
     ("Mardi 12",
-     "JOUR CPI avril 14h30 Paris — consensus headline +3.8% YoY (vs +2.7% mars), core +2.7%. Cisco BMO + Under Armour BMO en marge.\n"
-     "→ Catalyseur DOMINANT semaine : un beat dovish (<3.6%) prolongerait la narrative AI/Goldilocks ; un miss inflation (>4%) bloquerait Fed cuts 2026 (BoA push first cut H2 2027) et casserait le rallye 6 semaines."),
+     "CPI HOT BEAT (Headline +3.8% vs 3.7%, Core +2.8% vs 2.7%). Pre-NY DOWN 342 FORTE, 1ère rupture après 5j UP.\n"
+     "→ Énergie +3.8% MoM = direct Iran/oil shock — réveil hawkish Fed (no-cut 2026), pullback technique sur 6 sem hausse."),
     ("Mercredi 13",
-     "Cisco AMC (EPS $1.04 +8.3%, rev +10%, networking AI infra) + JD BMO + Tencent Music AMC.\n"
-     "→ Cisco = baromètre AI infrastructure post-NVDA reporté : un beat capex confirmerait la demande networking AI ; un miss alimenterait le doute capex après META semaine dernière. JD = thermomètre conso Chine pré-Alibaba jeudi."),
+     "REBOND Pre-NY UP 390 FORTE post-CPI. Cisco AMC BEAT MAJEUR : Rev $15.8B record, AI orders Q3 $2.1B, FY26 AI raised à $9B (vs $5B).\n"
+     "→ Cisco a revalidé le narrative AI infra — illusion temporaire que le pullback CPI serait court."),
     ("Jeudi 14",
-     "Triple binaire : Walmart BMO (conso US/tariffs) + Alibaba BMO (e-commerce/cloud Chine, geopol) + Applied Materials AMC (semi capex).\n"
-     "→ Lendemain CPI : si CPI in-line, Walmart confirme conso résiliente, AMAT confirme cycle AI ; si CPI choc, ces 3 publications deviennent test de résistance des narratives consommation/tech/Chine."),
-    ("Ven 15",
-     "[À venir] Dick's Sporting Goods BMO. Pas de catalyseur majeur après semaine binaire CPI + earnings.\n"
-     "→ Vendredi de digestion et take-profit pré-weekend, début de positionnement pour NVDA mardi 20 mai = catalyseur pivot AI semaine prochaine."),
+     "Pre-NY DOWN 244 MODÉRÉE — profit-taking post-Cisco. Walmart BEAT (Rev $172.5B +4%), AMAT BEAT AMC (EPS $2.86 vs $2.66).\n"
+     "→ Triple binaire validé positivement MAIS marché reste en BAISSIÈRE : signe que la rotation est plus profonde que les beats individuels."),
+    ("Vendredi 15",
+     "Pre-NY DOWN 590 FORTE — gros come back. Trump/Xi summit échec sans breakthrough majeur, tech rotation : Intel -4%, AMD/Micron -3%, NVDA -2%. NQ futures -1.6%. pos_14d 78% (vs 96% jeu).\n"
+     "→ Clôture de semaine en RUPTURE STRUCTURELLE — la combinaison CPI hot + Trump/Xi échec + profit-taking pré-NVDA enfonce le narrative AI Bull. NVDA mardi 20 mai = juge de paix unique."),
 ]
 WEEK_SYNTHESE_TITRE = "5B / SYNTHÈSE DE LA SEMAINE — 11 AU 15 MAI"
 
@@ -70,55 +139,55 @@ WEEK_SYNTHESE_TITRE = "5B / SYNTHÈSE DE LA SEMAINE — 11 AU 15 MAI"
 # ════════════════════════════════════════════════════════════════════════════
 
 SYN_BIAIS = (
-    "HAUSSIÈRE confirmée par dashboard (Pre-NY UP ▲ 173.5 pts FAIBLE) + 5 confluences "
-    "(15m/4H/D Bull (M) + 4H CHoCH Bull + Liq Sweep YES) <b>MAIS divergence VWAP D Bear ⚠️</b> "
-    "= signal d'attention. Multiples signaux de saturation : <b>pos_14d 97.1%</b> (marché à 97% du range "
-    "14 jours), P(expl) 12% (jour calme attendu), F&G 67 proche extreme. Lundi de positionnement avant CPI demain."
+    "BAISSIÈRE FORTE confirmée par dashboard JCO Pre-NY DOWN ▼ <b>590 pts FORTE</b> (gros come back vs 244 hier) + "
+    "label 0% en BAS (29142) + 1H Bear (M) + <b>VWAP D Bear (4ème jour)</b>. Catalyseur dominant : <b>échec sommet "
+    "Trump/Xi</b> sans breakthrough — tech rotation profit-taking pré-NVDA (Intel -4%, AMD/Micron -3%, NVDA -2%). "
+    "pos_14d <b>78.3%</b> (vs 95.9% hier) = la rotation structurelle s'installe vraiment."
 )
 
 SYN_SETUP = (
-    "<b>LONG</b> primaire mais prudent — privilégier pullback OTE 78.6-61.8% (29262-29291) ou Day L (29225). "
-    "Prix 29300 entre 50% (29311) et 61.8% (29291), proche bottom OTE. "
-    "Cibles modestes : 50% (29311) → 38.2% (29332) → Midnight (29323) → Day H (29398) → ext P50 +22 / P90 +43 pts. "
-    "SL strict sous 78.6% (29262) ou plus loin sous 100% (29225). "
-    "SIZE RÉDUITE — divergence VWAP D + saturation pos_14d 97% + amp FAIBLE + veille CPI = quadruple signal de prudence."
+    "<b>SHORT</b> primaire au DOUBLE OBSTACLE Midnight NY (29563) ≈ 61.8% (29506) — résistance OTE haute. "
+    "Scaling possible 50% (29437) ou 38.2% (29367) sur rebond rapide. "
+    "Cibles SOLIDES (Amp. Reco) : 0% (29142, à -39 pts) → ext P50 -81 / P75 -104 / P90 -165 pts. "
+    "SL strict au-dessus 78.6% (29606) ou plus loin sous 100% (29732). "
+    "SIZE NORMALE — amp Pre-NY FORTE permet exécution propre, mais vendredi pré-weekend = take-profit AMC obligatoire."
 )
 
 SYN_CIBLES_RAW = [
-    "29311 (50% Day) — pivot médian, à 11 pts au-dessus du prix",
-    "29323 (Midnight NY) — résistance proche",
-    "29332 (38.2%) — résistance intermédiaire",
-    "29398 (0% / Day H) — résistance Pre-NY",
-    "Amp. Reco P50 +22 / P75 +31 / P90 +43 pts (cibles modestes lundi calme)",
+    "29142 (0% / Day L) — cible immédiate, à seulement -39 pts",
+    "Extensions Pre-NY DOWN : 29061 (P50, -81) / 29038 (P75, -104) / 28977 (P90, -165 pts)",
+    "Soutien HTF profond : 28972 vendredi 8 mai (heritage Day H)",
+    "ATTENTION : HTF Bull (4H+D) intact = pullback technique CONTINUATION mais limite drawdown LT",
 ]
 
 CAT_NEG = [
-    ("⚠️", "VWAP D Bear vs direction Pre-NY UP — DIVERGENCE structurelle, signal d'attention"),
-    ("📊", "pos_14d 97.1% — marché à 97% du range 14 jours = saturation extrême"),
-    ("🔻", "P(expl) 12% — faible probabilité d'expansion aujourd'hui (jour calme attendu)"),
-    ("💰", "F&G 67 Greed (-2 vs vendredi 69) — sentiment se tasse, proche extreme greed (75+)"),
-    ("📅", "Veille CPI mardi : marché en ATTENTE, catalyseur dominant déjà priced partiellement"),
+    ("📉", "Direction Pre-NY DOWN 590 pts FORTE — RUPTURE structurelle confirmée"),
+    ("⚠️", "Trump/Xi summit ÉCHEC sans breakthrough — tech rotation profit-taking"),
+    ("🔻", "Tech sector weakness : Intel -4%, AMD -3%, Micron -3%, NVDA -2% premarket"),
+    ("📊", "pos_14d 78.3% (vs 95.9% hier) — rotation structurelle s'installe (-18 pts en 24h)"),
+    ("⛔", "VWAP D Bear 4ème jour consécutif — divergence devenue rotation"),
+    ("📅", "US Treasury yields rise = hawkish, pression supplémentaire sur tech valuations"),
 ]
 
 CAT_POS = [
-    ("✅", "5 confluences haussières : 15m/4H/D Bull (M) + 4H CHoCH Bull + Liq Sweep YES"),
-    ("🚀", "Heritage vendredi : Nasdaq +1.7% à 26247 (record), 6ème semaine consécutive (longest since 2024)"),
-    ("📈", "NFP avril 115K BEAT (Goldilocks) digéré, narrative AI/conso solide"),
-    ("🎯", "Liq Sweep YES sur 15m — signal retournement haussier confirmé"),
-    ("🏆", "Day H 29398 = +426 pts vs vendredi 28972 (continuation rallye nocturne)"),
+    ("✅", "Heritage tech beats : Cisco (Rev $15.8B record + AI $9B raised) + AMAT (EPS $2.86 vs $2.66)"),
+    ("📈", "Walmart BEAT hier : Rev $172.5B (+4%), AI supply chain validé — conso résiliente"),
+    ("🚀", "HTF Bull intact : 4H + D Bull (M) — momentum LT préservé malgré pullback"),
+    ("💚", "F&G 58 Greed (-8 vs hier 66) mais reste en zone Greed (pas encore Fear)"),
+    ("🎯", "Amp. Reco solides : P50 -81 / P75 -104 / P90 -165 pts = setup SHORT à fort potentiel"),
 ]
 
 CAT_BIN = [
-    ("⚡", "CPI avril MARDI 14h30 Paris — consensus +3.8% YoY (Iran-oil-driven), risque Fed no-cut 2026"),
-    ("🔵", "Cisco MERCREDI AMC — baromètre AI infrastructure post-NVDA reporté"),
-    ("🛍️", "Walmart + Alibaba JEUDI BMO — thermomètres conso US et Chine"),
-    ("🚀", "NVDA MARDI 20 MAI semaine prochaine — catalyseur pivot AI"),
-    ("🇮🇷", "Iran/Hormuz : ceasefire toujours fragile (vendredi US a tiré sur 2 tankers iraniens)"),
+    ("🇨🇳", "Trump/Xi summit échec — pas de policy breakthrough, monitoring suite"),
+    ("⚡", "NVDA Q1 mardi 20 mai = catalyseur PIVOT AI : EPS $1.76, implied ±3.32%"),
+    ("🛒", "Dick's Sporting Goods BMO ce matin (digestion semaine, pas de catalyseur majeur)"),
+    ("🇮🇷", "Iran/Hormuz : ceasefire fragile, oil shock structurel persiste"),
+    ("📊", "Take-profit AMC pré-weekend = volatilité aftermarket attendue"),
 ]
 
 BANDEAU_FALLBACK = (
-    "BIAIS HAUSSIÈRE — Pre-NY UP 173 FAIBLE | DIVERGENCE VWAP D Bear ⚠️ | "
-    "Saturation pos_14d 97% | F&G 67 Greed | CPI demain wild card | Setup LONG prudent OTE"
+    "BIAIS BAISSIÈRE FORTE — Pre-NY DOWN 590 (RUPTURE structurelle) | Trump/Xi summit échec | "
+    "pos_14d 78% (-18 pts) | VWAP D Bear 4j | Setup SHORT DOUBLE OBSTACLE 29506-29563 | F&G 58 (-8)"
 )
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -126,95 +195,94 @@ BANDEAU_FALLBACK = (
 # ════════════════════════════════════════════════════════════════════════════
 
 CTX_H = (
-    "Continuation HAUSSIÈRE prudente — confluences vs divergence",
-    "Setup LONG primaire si défense OTE 78.6-61.8% (29262-29291) ou Day L (29225). "
-    "5 confluences haussières (15m/4H/D Bull + 4H CHoCH Bull + Liq Sweep YES) MAIS VWAP D Bear "
-    "et pos_14d 97.1% = signaux saturation. Trigger maintenu sur cassure 38.2% (29332) avec volume + "
-    "CPI demain in-line (<3.7%). Cibles modestes Amp. Reco P50 +22 / P90 +43 pts."
+    "Rebond technique HTF Bull intact (peu probable)",
+    "Setup LONG seulement si reclaim 78.6% (29606) avec volume + cassure 100% (29732) — invalidation BAISSIÈRE "
+    "complète. Probabilité limitée vu rupture structurelle (pos_14d -18 pts) + Trump/Xi échec + tech rotation. "
+    "Trigger : breakthrough Trump/Xi tardif, dip-buying massif sur HTF 4H/D Bull. Cibles modestes vs setup SHORT préféré."
 )
 
 CTX_N = (
-    "Range étroit pré-CPI — P(expl) 12% confirme",
-    "Marché en consolidation pré-CPI mardi : P(expl) 12% signale faible probabilité d'expansion aujourd'hui. "
-    "Range probable 29225 (Day L) - 29398 (Day H) avec test possible des extrêmes. "
-    "Lundi calme typique veille data macro majeure. Amp. Reco modestes (22-43 pts) confirment l'attente."
+    "Range serré pré-weekend, take-profit AMC",
+    "Vendredi pré-weekend après gros pullback : prise de bénéfices probable côté SHORT court terme. "
+    "Range probable 29142-29606 (Day L à 78.6%) avec test possible des extrêmes. "
+    "Volume modéré, prochain catalyseur NVDA mardi 20 mai (semaine prochaine)."
 )
 
 CTX_B = (
-    "Pullback technique sur divergence VWAP D + saturation",
-    "Setup SHORT court terme si rejet 38.2% (29332) ou Midnight (29323) + cassure 78.6% (29262). "
-    "Probabilité réelle (20%) — VWAP D Bear + pos_14d 97% + F&G proche extreme = trio classique de retournement. "
-    "Trigger principal : take-profit pre-CPI massif, ou nouvelle escalade Iran (vendredi US a tiré sur tankers). "
-    "Cibles : 29291 (61.8%) → 29262 (78.6%) → 29225 (Day L 100%), invalidation sous 29225."
+    "Continuation Pre-NY DOWN sur rupture structurelle",
+    "Setup SHORT primaire au DOUBLE OBSTACLE Midnight (29563) ≈ 61.8% (29506) — résistance OTE haute. "
+    "Aligné dashboard + 1H Bear + VWAP D Bear (4j) + Trump/Xi échec + tech rotation. "
+    "Trigger principal : rebond technique vers OTE puis rejet, ou nouvelle escalation géopol Chine. "
+    "Cibles SOLIDES : Day L (29142, à -39 pts) → ext Amp. Reco P50 -81 à P90 -165 pts."
 )
 
 CTX_SOURCES = [
-    ("Investing.com",    "ce matin",     "NQ futures -0.16% à 29284, slight pullback après vendredi +2.35%"),
-    ("TheStreet",        "vendredi",     "Nasdaq +1.7% à 26247 record, S&P +0.8% à 7399, 6ème semaine consécutive"),
-    ("CNBC",             "vendredi",     "Oil close : Brent 101.29 / WTI 95.42, perte hebdo -6%+, US a tiré sur 2 tankers Iran"),
-    ("Kiplinger",        "preview",      "CPI avril mardi 12 mai expected +3.8% YoY (Iran-oil-driven), core +2.7%"),
-    ("CNN Money",        "à jour",       "F&G 67 Greed (-2 vs vendredi 69), proche extreme greed (75+)"),
-    ("CNBC Outlook",     "ce matin",     "Week ahead : CPI is key, Cisco mer, Walmart/Alibaba/AMAT jeu, NVDA 20 mai"),
-    ("Indicateur M5",    "13h00 UTC",    "Direction UP, Day H 29398 / L 29224 / 50 29311 / Midnight 29323 / 78.6 29262, prix 29300, VWAP D Bear ⚠️, Liq Sweep 15m YES, pos_14d 97.1%"),
+    ("CNBC",             "ce matin",     "S&P futures -1.2%, Nasdaq -1.6% sur Trump/Xi échec, tech rotation"),
+    ("Yahoo Finance",    "ce matin",     "Tech sector weakness : Intel -4%, AMD -3%, Micron -3%, NVDA -2%"),
+    ("Yahoo/AMAT IR",    "hier 22h",     "AMAT BEAT AMC : EPS $2.86 (vs $2.66), Rev $7.91B (vs $7.65B), +2% AMC"),
+    ("Yahoo Finance",    "preview",      "NVDA Q1 mardi 20 mai : EPS $1.76, implied ±3.32% — pivot AI"),
+    ("Schwab",           "ce matin",     "Early gains follow Retail Sales, Cisco, China trip — sentiment cautious"),
+    ("CNN Money",        "à jour",       "F&G 58 Greed (-8 vs hier 66) — premier vrai signal de bascule sentiment"),
+    ("Indicateur M5",    "13h00 UTC",    "Direction DOWN, Day H 29732 / L 29142 / Midnight 29563 / 61.8 29506 / 78.6 29606, prix 29181, VWAP D Bear (4j) ⚠️, pos_14d 78% (vs 96% hier)"),
 ]
 
 # ════════════════════════════════════════════════════════════════════════════
 #  SECTION 2 — VOLATILITÉ TF
 # ════════════════════════════════════════════════════════════════════════════
 
-H4_VOL_LABEL = "FAIBLE ★★ — Pre-NY 174 pts (lundi calme)"
-H4_VOL_INFO  = "Pre-NY UP 173.5 pts FAIBLE | Day H/L = 174 pts | Expansion 15m 99, 1H 99, 4H 845, D 531 | P(expl) 12% (jour calme), pos_14d 97.1% (saturation), Amp. Reco P50 22 / P75 31 / P90 43"
+H4_VOL_LABEL = "FORTE ★★★★ — Pre-NY 590 pts (gros come back)"
+H4_VOL_INFO  = "Pre-NY DOWN 590 pts FORTE (gros come back vs 244 hier MODÉRÉE) — rupture structurelle | Day H/L = 590 pts | Expansion 15m 226, 1H 291, 4H 334, D 531 | Amp. Reco P50 81 / P75 104 / P90 165 pts (cibles SOLIDES) | Amp. NY P50 413 / P75 531 / P90 838 pts"
 
-VIX_LABEL = "MODÉRÉ — F&G 67 (-2 vs vendredi 69)"
-VIX_INFO  = ("F&G 67 Greed (-2 vs vendredi 69, -2 vs jeudi 69) | F&G a +35 pts vs 1 mois (32→67) | "
-             "VIX neutral mais sentiment se tasse | Premier signal d'essoufflement : F&G plafonne entre 67-69 | "
-             "Warren Buffett warning évoqué : « Be fearful when others are greedy »")
+VIX_LABEL = "PULLBACK — F&G 58 Greed (-8 vs hier 66)"
+VIX_INFO  = ("F&G 58 Greed (-8 vs jeudi 66, -11 vs vendredi dernier 69) | F&G a +10 pts vs 1 mois (48→58) | "
+             "VIX en hausse, sentiment se dégrade nettement — premier vrai signal de bascule | "
+             "Si F&G casse 50 (zone Neutral), confirmation rotation structurelle | "
+             "Components : market momentum baissier, breadth se tasse, junk bond demand stable mais en baisse")
 
-WTI_LABEL = "STABLE — Brent $101 (post -6% semaine)"
-WTI_INFO  = ("Brent close vendredi 101.29 USD, WTI 95.42 USD — perte hebdo -6%+ malgré rebond final | "
-             "Vendredi : US a tiré sur 2 tankers iraniens, Iran a tiré missiles UAE — escalade pré-weekend | "
-             "Trump insiste : ceasefire toujours en place malgré violations multiples | "
-             "Memo 14-point en cours mais Trump exprime doute sur acceptation Iran ('big assumption') | "
-             "Forecasts : Goldman Brent avg >100 USD 2026 si Hormuz reste fermé")
+WTI_LABEL = "STABLE — driver inflation persistant"
+WTI_INFO  = ("WTI/Brent stables ce matin, déjà priced dans CPI mardi (+3.8% MoM = 40% hausse) | "
+             "Iran/Hormuz : ceasefire toujours fragile | "
+             "Forecasts inflation persistante tant que Brent >100 USD sustained | "
+             "BoA confirme : pas de Fed cut 2026, premier cut H2 2027 si CPI persiste")
 
 # ════════════════════════════════════════════════════════════════════════════
 #  SECTION 3 — NEWS (min 10, 4+ angles distincts)
 # ════════════════════════════════════════════════════════════════════════════
 
 NEWS = [
-    ("✓ vendredi",   "Nasdaq close",         5, "+1.7% à 26247 (Composite record), 6ème semaine consécutive longest since 2024",  "RECORD"),
-    ("✓ vendredi",   "S&P 500 close",        4, "+0.8% à 7399, NFP 115K BEAT a porté le marché malgré tirs Iran tankers",         "FORT"),
-    ("✓ ce matin",   "NQ Futures",           3, "-0.16% à 29284 — slight pullback post-rallye, attente CPI demain",               "INFO"),
-    ("✓ vendredi",   "US/Iran",              4, "US a tiré sur 2 tankers iraniens trying to evade blockade, Iran missiles UAE",  "RISQUE"),
-    ("✓ vendredi",   "Brent/WTI",            3, "Close Brent 101.29 / WTI 95.42, perte hebdo -6%+ malgré rebond final",          "MODÉRÉ"),
-    ("Mar 12 14h30", "CPI avril",            5, "Consensus headline +3.8% YoY (Iran-oil-driven), core +2.7% — wild card semaine", "RISQUE"),
-    ("Mer 13 22h",   "Cisco AMC",            4, "EPS $1.04 (+8.3%), Rev $15.6B (+10%) attendu — baromètre AI infrastructure",     "FORT"),
-    ("Jeu 14 BMO",   "Walmart + Alibaba",    5, "Thermomètres conso US (tariffs) et Chine (geopol) lendemain CPI",                "FORT"),
-    ("Jeu 14 22h",   "Applied Materials",    4, "Semiconductor capex, indicateur cycle AI post-NVDA reporté",                     "MODÉRÉ"),
-    ("20 mai prox.", "NVDA Q1",              5, "Catalyseur pivot AI semaine prochaine, focus datacenter post-AMD beat",          "RISQUE"),
-    ("Récent",       "Iren-NVDA partnership",3, "Multi-year AI deal annoncé vendredi, Iren +50% premarket",                       "FORT"),
-    ("Récent",       "BoA forecast",         3, "Push first Fed cut to H2 2027 si CPI persistant (oil-driven inflation)",         "RISQUE"),
+    ("✓ ce matin",   "Trump/Xi summit",      5, "Échec sans breakthrough, US futures S&P -1.2% / Nasdaq -1.6%",                  "RECORD"),
+    ("✓ ce matin",   "Tech sector",          5, "Profit-taking : Intel -4%, AMD -3%, Micron -3%, NVDA -2% premarket",            "RISQUE"),
+    ("✓ ce matin",   "NQ Futures",           5, "Pre-NY DOWN 590 pts FORTE — gros come back, rupture structurelle confirmée",    "RECORD"),
+    ("✓ hier 22h",   "AMAT Q2",              4, "BEAT AMC : EPS $2.86 vs $2.66, Rev $7.91B vs $7.65B, +2% AMC",                   "FORT"),
+    ("✓ hier",       "Walmart Q1",           4, "BEAT BMO : Rev $172.5B (+4%), AI supply chain validé — conso résiliente",       "FORT"),
+    ("✓ hier",       "Alibaba Q4",           3, "Mixed BMO : Cloud growth solide mais e-commerce sous pression",                  "MODÉRÉ"),
+    ("Ven 15 BMO",   "Dick's Sporting",      2, "BMO ce matin, retail loisirs, pas de catalyseur majeur",                         "INFO"),
+    ("✓ ce matin",   "US Treasury yields",   3, "En hausse — pression sur tech valuations, hawkish",                              "RISQUE"),
+    ("Mar 20 mai",   "NVDA Q1",              5, "EPS $1.76 attendu, implied ±3.32% — catalyseur PIVOT AI",                       "RISQUE"),
+    ("Récent",       "pos_14d",              4, "78.3% (vs 95.9% hier) — rotation structurelle s'installe (-18 pts en 24h)",     "RISQUE"),
+    ("Récent",       "VWAP D Bear",          3, "4ème jour consécutif divergent — devenu confirmation pullback structurel",      "RISQUE"),
+    ("Récent",       "BoA forecast",         3, "Confirme premier Fed cut H2 2027 si CPI persiste — no-cut 2026",                "RISQUE"),
 ]
 
 # ════════════════════════════════════════════════════════════════════════════
 #  SECTION 5 — EARNINGS (utilisé en fallback uniquement, image 5A active)
 # ════════════════════════════════════════════════════════════════════════════
 
-EARNINGS_TITRE = "5A / EARNINGS Q1 2026 — SEMAINE 11-15 MAI"
+EARNINGS_TITRE = "5A / EARNINGS Q1 2026 — SEMAINE 11-15 MAI (clôture)"
 
 EARNINGS = [
-    ("★ HUYA",  "Streaming","AMC ce soir",        "Gaming livestream Chine"),
-    ("★ SE",    "Tech",     "AMC ce soir",        "Sea Ltd : Shopee + Garena SE Asia"),
-    ("★ UAA",   "Conso",    "BMO mardi",          "Under Armour, marges + tariffs"),
-    ("★ JD",    "Tech",     "BMO mercredi",       "JD.com e-commerce Chine"),
-    ("★ CSCO",  "Tech",     "AMC mercredi",       "Cisco EPS $1.04 (+8.3%), Rev +10%, AI infra"),
-    ("★ TME",   "Streaming","AMC mercredi",       "Tencent Music subs Chine"),
-    ("★ BABA",  "Tech",     "BMO jeudi",          "Alibaba e-commerce + cloud + AI Chine"),
-    ("★ WMT",   "Conso",    "BMO jeudi",          "Walmart conso US, baromètre tariffs"),
-    ("★ AMAT",  "Semi",     "AMC jeudi",          "Applied Materials, capex semiconductor"),
-    ("★ DKS",   "Conso",    "BMO vendredi",       "Dick's Sporting Goods, retail loisirs"),
-    ("✓ ABNB",  "Tech",     "Beat 8 mai",         "Heritage : rev 2.7B (+18%), guidance raised"),
-    ("★ NVDA",  "Semi",     "20 mai prochain",    "Catalyseur clé semaine suivante"),
+    ("✓ HUYA",  "Streaming","Beat lun AMC",         "Gaming livestream Chine"),
+    ("✓ SE",    "Tech",     "Beat lun AMC",         "Sea Ltd : Shopee + Garena, +5% AMC"),
+    ("~ UAA",   "Conso",    "Mixed mar BMO",        "Marges sous pression tariffs"),
+    ("✓ JD",    "Tech",     "Beat mer BMO",         "JD.com e-commerce Chine résilient"),
+    ("✓ CSCO",  "Tech",     "BEAT majeur mer AMC",  "Rev $15.8B record / AI FY26 raised $9B / +5% AMC"),
+    ("✓ TME",   "Streaming","Beat mer AMC",         "Tencent Music subs Chine"),
+    ("~ BABA",  "Tech",     "Mixed jeu BMO",        "Cloud solide, e-commerce sous pression"),
+    ("✓ WMT",   "Conso",    "BEAT jeu BMO",         "Rev $172.5B (+4%), AI supply chain validé"),
+    ("✓ AMAT",  "Semi",     "BEAT jeu AMC",         "EPS $2.86 (vs $2.66), Rev $7.91B, +2% AMC"),
+    ("★ DKS",   "Conso",    "BMO ce matin",         "Dick's Sporting Goods, retail loisirs"),
+    ("★ NVDA",  "Semi",     "Mardi 20 mai",         "EPS $1.76, implied ±3.32% — pivot AI"),
+    ("✓ ABNB",  "Tech",     "Beat 8 mai",           "Heritage : rev 2.7B (+18%), guidance raised"),
 ]
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -222,143 +290,132 @@ EARNINGS = [
 # ════════════════════════════════════════════════════════════════════════════
 
 H4_STRUCT = [
-    "Multi-TF aligné HAUSSIÈRE : 15m Bull (M) + 4H Bull (M) + 4H CHoCH Bull + D Bull (M) + Liq Sweep YES = 5 confluences.",
-    "MAIS divergence majeure : VWAP D Bear vs direction Pre-NY UP — premier signal d'attention structurel.",
-    "1H Trend ? indéterminé — transition possible vers nouveau cycle court terme.",
-    "Heritage vendredi : Nasdaq +1.7% à 26247 (record), Day H 29398 = +426 pts vs vendredi 28972.",
-    "Lundi : Pre-NY UP FAIBLE 173 pts, retracement modeste, prix entre 50% et 61.8%.",
-    "JCO Directional Day : pos_14d 97.1% (saturation extrême), P(expl) 12% (lundi calme attendu), Score 0.",
+    "Multi-TF MIXTE BAISSIER : 1H Bear (M) + VWAP D Bear (4ème jour) court terme baissier — confirmation rotation.",
+    "MAIS HTF Bull intact : 4H + D Bull (M) — pullback structurel mais pas inversion LT.",
+    "15m CHoCH Bull (rebond technique amorcé) — possible scalp LONG court mais peu de conviction.",
+    "Liq Sweep absent partout (vs hier YES sur 1H+4H = retournement avorté).",
+    "Heritage : 6 sem hausse → CPI hot mardi → Cisco beat mer → triple binaire jeu (mixed) → Trump/Xi échec ven.",
+    "JCO Directional Day : Score +2, MAIS pos_14d 78.3% (-18 pts vs hier) = rotation structurelle.",
 ]
 
-H4_POS = ("Prix 29300.32 entre 50% (29311.44) et 61.8% (29290.97) — retracement ~57% du Pre-NY swing modeste. "
-          "Sous Midnight NY (29323) à -23 pts, sous Day H (29398) à -98 pts. Position OTE haute.")
+H4_POS = ("Prix 29180.57 à seulement +39 pts du Day L (29142) — bas du range Fibo, retracement minime ~7%. "
+          "Sous DOUBLE OBSTACLE Midnight NY (29563) ≈ 61.8% (29506) à -325/-382 pts. Position OTE basse extrême.")
 
 H4_RES = [
-    "29311 (50% Day) — pivot médian, à 11 pts au-dessus",
-    "29323 (Midnight NY) — résistance proche, double avec 50%",
-    "29332 (38.2%) — résistance intermédiaire",
-    "29398 (0% / Day H) — résistance Pre-NY",
+    "29367 (38.2%) — première résistance, à +187 pts au-dessus",
+    "29437 (50% Day) — pivot médian",
+    "29506 (61.8%) ≈ 29563 (Midnight NY) — DOUBLE OBSTACLE de résistance, top OTE haute",
+    "29606 (78.6%) — top OTE extrême, support majeur si reclaim",
+    "29732 (100% / Day H) — invalidation BAISSIÈRE complète",
 ]
 
 H4_SUP = [
-    "29291 (61.8%) — bottom OTE, à 9 pts sous le prix",
-    "29262 (78.6%) — top OTE, support majeur, SL serré",
-    "29225 (100% / Day L) — invalidation HAUSSIÈRE",
-    "Vendredi 28972 (heritage Day H) — support HTF profond",
+    "29142 (0% / Day L) — support immédiat, à -39 pts",
+    "Extensions Pre-NY DOWN : 29061 (P50, -81) / 29038 (P75, -104) / 28977 (P90, -165 pts)",
+    "Heritage 28972 (vendredi 8 mai Day H) — support HTF profond",
 ]
 
-H4_HAUS = ("Cassure 38.2% (29332) avec volume + CPI demain in-line (<3.7%) = continuation rallye, "
-           "cible Day H (29398) puis ext modestes P50 +22 à P90 +43 pts. Soutenu par 5 confluences.")
-H4_RANGE = ("Consolidation 29225-29398 jusqu'à CPI mardi 14h30. Lundi calme typique veille data macro, "
-            "P(expl) 12% confirme l'attente.")
-H4_BAIS = ("Rejet 38.2%/Midnight (29323-29332) + cassure 78.6% (29262) = pullback technique. "
-           "Cibles 29225 (Day L) → 28972 (heritage). Probabilité réelle 20% via divergence VWAP D + saturation.")
+H4_HAUS = ("Reclaim 78.6% (29606) avec volume + cassure 100% (29732) = invalidation BAISSIÈRE complète, "
+           "retour HTF Bull. Probabilité limitée vu rupture structurelle Trump/Xi + tech rotation.")
+H4_RANGE = ("Consolidation 29142-29606 (Day L à 78.6%) en take-profit pré-weekend. "
+            "Vendredi calme post-rallye baissier, oscillation contenue jusqu'à clôture US 22h.")
+H4_BAIS = ("Rebond vers DOUBLE OBSTACLE Midnight≈61.8% (29506-29563) + rejet + cassure Day L (29142) = "
+           "continuation Pre-NY DOWN, cible Amp. Reco P50 -81 à P90 -165 pts (29061-28977). Setup primaire.")
 
 # ════════════════════════════════════════════════════════════════════════════
 #  SECTION 6B — DAILY
 # ════════════════════════════════════════════════════════════════════════════
 
 D1_STRUCT = [
-    "Daily Bull (M) intact mais VWAP D BEAR — première divergence structurelle après semaine de hausse.",
-    "Mai accumule un rallye historique : Day L lundi 4 mai 27662 → vendredi 28972 = +1310 pts en 5 jours.",
-    "Aujourd'hui Day H 29398 = +426 pts vs vendredi (continuation overnight).",
-    "Bougie Daily du jour : consolidation modeste post-rallye, pos_14d 97.1% saturation extrême.",
-    "Pattern : 6ème semaine consécutive de hausse (longest since 2024), F&G plafonne 67-69 (proche extreme).",
+    "Daily Bull (M) intact + Expansion 531 pts MAIS VWAP D Bear (4ème jour) = rotation structurelle confirmée.",
+    "pos_14d 78.3% (-18 pts vs hier 95.9%) — chute structurelle de la saturation = vraie rotation.",
+    "Heritage semaine cassée : 6 sem hausse → CPI hot mardi → triple binaire mixed → Trump/Xi échec ven.",
+    "Bougie Daily du jour : pullback rouge significatif post-Trump/Xi + tech rotation.",
+    "Pattern : narrative AI digérée (Cisco/AMAT beats) MAIS marché pivote sur géopol Chine + macro hawkish.",
 ]
 
 D1_MACRO = [
     "Catalyseurs binaires DE LA SEMAINE :",
-    "- Mardi 12 mai 14h30 Paris : CPI avril (consensus +3.8% YoY, Iran-oil-driven)",
-    "- Mercredi 13 mai AMC : Cisco (AI infrastructure)",
-    "- Jeudi 14 mai BMO : Walmart + Alibaba (conso US/Chine)",
-    "- Jeudi 14 mai AMC : Applied Materials (semi capex)",
-    "Géopolitique : Iran/Hormuz fragile, US a tiré sur 2 tankers iraniens vendredi",
-    "Énergie : Brent 101.29 / WTI 95.42 (perte hebdo -6%+ malgré rebond), Goldman Brent avg >100 USD 2026",
-    "AI narrative : NVDA 20 mai = catalyseur pivot, Iren-NVDA deal annoncé vendredi (+50%)",
-    "Macro : BoA push first Fed cut H2 2027 si CPI persistant — forecasts hawkish",
-    "Sentiment : F&G 67 (proche extreme 75+), Warren Buffett warning évoqué dans presse",
+    "- Vendredi 15 mai : ÉCHEC sommet Trump/Xi (catalyseur dominant aujourd'hui)",
+    "- Jeudi 14 mai : Walmart BEAT (Rev $172.5B +4%), AMAT BEAT AMC (EPS $2.86 vs $2.66) — DÉJÀ DIGÉRÉ",
+    "- Mardi 20 mai prochaine : NVDA Q1 (EPS $1.76, implied ±3.32%) — PIVOT AI critique",
+    "Géopolitique : Iran/Hormuz fragile + Trump/Xi échec = double front géopolitique",
+    "Énergie : Brent stable ce matin, déjà priced dans CPI mardi",
+    "AI narrative : Cisco/AMAT validés mais marché pivote sur risques macro/géopol",
+    "Macro : BoA confirme no-cut 2026, US Treasury yields en hausse aujourd'hui (hawkish)",
+    "Sentiment : F&G 58 (-8 vs hier 66, -11 vs vendredi dernier 69) — premier vrai signal de bascule",
 ]
 
-D1_HAUS  = "CPI in-line (<3.7%) + Cisco beat + Walmart beat - continuation rallye ATH new highs"
-D1_RANGE = "Consolidation 29000-29400 digestion 6 semaines de hausse + attente CPI/earnings"
-D1_BAIS  = "CPI choc (>4%) hawkish OU Iran reescalation OU take-profit massif F&G extreme - pullback 28500"
+D1_HAUS  = "Breakthrough Trump/Xi tardif + dip-buying HTF Bull massif - rebond technique vers ATH"
+D1_RANGE = "Consolidation 29000-29700 take-profit pré-weekend + attente NVDA mardi 20 mai"
+D1_BAIS  = "Continuation Trump/Xi sans accord + NVDA miss anticipé - cassure 29000, cible 28700-28800"
 
 # ════════════════════════════════════════════════════════════════════════════
 #  SECTION 6C — M5
 # ════════════════════════════════════════════════════════════════════════════
 
 M5_STRUCT = [
-    "Pre-NY UP 173.5 pts FAIBLE — décélération nette après vendredi +2.35% Nasdaq, swing 29225 → 29398.",
-    "Direction JCO HAUSSIÈRE confirmée par dashboard + label 0% en HAUT (29398).",
-    "VWAP D Bear ⚠️ — DIVERGENCE majeure avec direction Pre-NY UP, premier signal de fragilité.",
-    "Mode Dynamique (peut bouger sur news Iran ou positionnement pré-CPI).",
-    "Position actuelle 29300.32 entre 50% (29311) et 61.8% (29291) — retracement ~57%.",
-    "Volume modeste lundi pré-CPI, JCO Directional Day : pos_14d 97.1% saturation, P(expl) 12% jour calme.",
+    "Pre-NY DOWN 590 pts FORTE — gros come back vs 244 hier MODÉRÉE, RUPTURE structurelle confirmée.",
+    "Direction JCO BAISSIÈRE confirmée par dashboard + label 0% en BAS (29142).",
+    "Mode Dynamique (peut bouger sur news Iran ou take-profit pré-weekend).",
+    "Mouvements : pullback puissant overnight post-Trump/Xi échec + tech rotation profit-taking.",
+    "Position actuelle 29180 à seulement +39 pts du Day L (29142) — bas du range Fibo, retracement 7%.",
+    "Volume modéré post-pullback, vendredi pré-weekend = take-profit AMC inévitable.",
 ]
 
 M5_BIAIS = [
-    "HAUSSIÈRE confirmée par 5 confluences (15m/4H/D Bull + 4H CHoCH Bull + Liq Sweep YES).",
-    "MAIS DIVERGENCE VWAP D Bear ⚠️ + pos_14d 97% saturation = signaux d'attention forts.",
-    "Setup principal LONG : entrée pullback OTE 78.6-61.8% (29262-29291) ou Day L (29225).",
-    "Scaling possible 50%/Midnight (29311-29323) si pullback rapide — actuellement très proche du prix.",
-    "Cibles LONG : 29332 (38.2%) → 29398 (Day H) → ext P50 +22 / P75 +31 / P90 +43 pts (cibles modestes).",
-    "SL strict : sous 78.6% (29262) ou plus loin sous 100% (29225).",
-    "Setup ALT SHORT (20%) : rejet 38.2%/Midnight + cassure 78.6% sur take-profit pré-CPI ou Iran news.",
-    "Size RÉDUITE : divergence VWAP D + saturation pos_14d 97% + amp FAIBLE + veille CPI = quadruple prudence.",
+    "BAISSIÈRE FORTE confirmée par 3 confluences alignées : dashboard + 1H Bear (M) + VWAP D Bear (4j).",
+    "Setup principal SHORT : entrée DOUBLE OBSTACLE Midnight NY (29563) ≈ 61.8% (29506) — résistance OTE haute.",
+    "Scaling possible 50% (29437) ou 38.2% (29367) sur rebond rapide technique.",
+    "Cibles SHORT SOLIDES : 0% (29142, -39 pts) → ext Amp. Reco P50 -81 / P75 -104 / P90 -165 pts.",
+    "SL strict : au-dessus du 78.6% (29606) ou plus loin sous 100% (29732).",
+    "Setup ALT LONG (25%) : reclaim 78.6% + cassure 100% = invalidation BAISSIÈRE (peu probable).",
+    "Size NORMALE : amp Pre-NY FORTE permet exécution propre, mais take-profit AMC pré-weekend obligatoire.",
 ]
 
 # ════════════════════════════════════════════════════════════════════════════
 #  SECTION 7 — SYNTHÈSE FINALE
 # ════════════════════════════════════════════════════════════════════════════
 
-SYN_HAUS_TRIG  = "Cassure 38.2% (29332) avec volume + CPI demain in-line (<3.7%)"
-SYN_HAUS_CIBLE = "29398 (Day H) → ext Amp. Reco P50 +22 / P75 +31 / P90 +43 pts"
-SYN_RANGE_TRIG  = "Consolidation 29225-29398 jusqu'à CPI mardi 14h30"
-SYN_RANGE_CIBLE = "29225-29398 (zone Day H/L)"
-SYN_BAIS_TRIG  = "Rejet 38.2%/Midnight (29323-29332) + cassure 78.6% (29262)"
-SYN_BAIS_CIBLE = "29291 (61.8%) → 29262 (78.6%) → 29225 (Day L) → 28972 (heritage vendredi)"
+SYN_HAUS_TRIG  = "Reclaim 78.6% (29606) + cassure 100% (29732) avec volume + breakthrough Trump/Xi tardif"
+SYN_HAUS_CIBLE = "29732 (Day H) → retour HTF Bull rallye"
+SYN_RANGE_TRIG  = "Consolidation 29142-29606 take-profit pré-weekend"
+SYN_RANGE_CIBLE = "29142-29606 (Day L à 78.6%)"
+SYN_BAIS_TRIG  = "Rebond vers DOUBLE OBSTACLE 29506-29563 + rejet + cassure Day L (29142)"
+SYN_BAIS_CIBLE = "29061 (P50, -81) → 29038 (P75, -104) → 28977 (P90, -165 pts)"
 
 SYNTHESE = (
-    "Direction HAUSSIÈRE confirmée par dashboard JCO Direction Pre-NY UP ▲ + label 0% en HAUT (29398) + "
-    "5 confluences (15m/4H/D Bull (M) + 4H CHoCH Bull + Liq Sweep YES). MAIS premier signal d'attention "
-    "structurel : DIVERGENCE VWAP D Bear vs Pre-NY UP. JCO Directional Day révèle saturation extrême : "
-    "pos_14d 97.1% (marché à 97% du range 14 jours), P(expl) 12% (jour calme attendu), Score 0 État Orange "
-    "moyen. Amplitude Pre-NY 173.5 pts FAIBLE confirme l'attente. Catalyseurs négatifs : VWAP D Bear "
-    "(divergence), pos_14d 97% (saturation), F&G 67 (-2 vs vendredi 69, proche extreme), veille CPI mardi "
-    "wild card, Iran fragile (US a tiré sur 2 tankers iraniens vendredi). Catalyseurs positifs : 5 "
-    "confluences haussières, heritage vendredi (Nasdaq +1.7% à 26247 record, 6ème semaine consécutive), "
-    "NFP avril 115K BEAT digéré, Liq Sweep YES sur 15m signal retournement, Day H 29398 = +426 pts vs "
-    "vendredi 28972. Setup PRIMAIRE LONG prudent : entrée pullback OTE 78.6-61.8% (29262-29291) ou Day L "
-    "(29225). Scaling 50%/Midnight (29311-29323) si pullback rapide. Cibles : 29332 (38.2%) → 29398 (Day H) "
-    "→ ext modestes Amp. Reco P50 +22 / P75 +31 / P90 +43 pts. SL strict sous 78.6% (29262). Setup ALT "
-    "SHORT (20% probabilité réelle) : rejet 38.2%/Midnight + cassure 78.6% sur take-profit pré-CPI ou Iran "
-    "news. Catalyseurs BINARY semaine : CPI avril MARDI 14h30 (consensus +3.8% YoY, risque Fed no-cut 2026 "
-    "si choc), Cisco mer AMC, Walmart+Alibaba+AMAT jeudi, NVDA 20 mai pivot AI. Gestion risque : SIZE "
-    "RÉDUITE (quadruple prudence : divergence VWAP D + saturation pos_14d + amp FAIBLE + veille CPI), "
-    "monitoring news Iran intra-day, ne pas tenir position au-dessus 21h45 Paris. Lecture sentiment : "
-    "F&G plafonne 67-69 = premier signal d'essoufflement, Warren Buffett warning évoqué. VWAP D Bear = "
-    "à surveiller — si VWAP D bascule Bull, signal de continuation forte ; si reste Bear sur cassure 78.6%, "
-    "confirmation pullback technique. Lundi de positionnement, vrai catalyseur = CPI demain."
+    "Direction BAISSIÈRE FORTE confirmée par dashboard JCO Pre-NY DOWN ▼ 590 pts FORTE (gros come back vs 244 "
+    "hier MODÉRÉE) + label 0% en BAS (29142) + 1H Bear (M) + VWAP D Bear (4ème jour consécutif). Catalyseur "
+    "DOMINANT : ÉCHEC sommet Trump/Xi sans breakthrough majeur — déclenche tech rotation profit-taking pré-NVDA "
+    "(Intel -4%, AMD/Micron -3%, NVDA -2% premarket, NQ futures -1.6%). Signal STRUCTUREL : pos_14d chute à 78.3% "
+    "(vs 95.9% hier, -18 pts en 24h) = la rotation structurelle s'installe vraiment, pullback CPI+ plus profond. "
+    "Setup PRIMAIRE SHORT au DOUBLE OBSTACLE Midnight NY (29563) ≈ 61.8% (29506) — résistance OTE haute. Scaling "
+    "50% (29437) ou 38.2% (29367). Cibles SOLIDES : Day L (29142, -39 pts) → ext Amp. Reco P50 -81 / P75 -104 / "
+    "P90 -165 pts (29061-28977). SL strict au-dessus 78.6% (29606). Setup ALT LONG (25%) : reclaim 78.6% + "
+    "cassure 100% (29732) = invalidation BAISSIÈRE (peu probable). Catalyseurs heritage semaine : Cisco BEAT "
+    "majeur (mer, Rev $15.8B / AI $9B raised), Walmart BEAT (jeu, Rev $172.5B +4%), AMAT BEAT (jeu, EPS $2.86 vs "
+    "$2.66) — TOUS positifs MAIS marché pivote. Catalyseur PIVOT semaine prochaine : NVDA Q1 mardi 20 mai (EPS "
+    "$1.76, implied ±3.32%). Gestion risque : SIZE NORMALE, take-profit AMC pré-weekend obligatoire (close 21h45 "
+    "Paris), monitoring Trump/Xi suite weekend. Lecture sentiment : F&G 58 Greed (-8 vs hier 66, -11 vs vendredi "
+    "dernier 69) — premier vrai signal de bascule, si casse 50 confirmation rotation. La divergence VWAP D Bear "
+    "des 4 derniers jours est désormais validée comme rotation structurelle, pas pullback technique."
 )
 
 # Section 7 — bullets synthétiques (mode recommandé, prioritaire sur SYNTHESE)
-# Liste de tuples (emoji, label, texte). Vide → fallback paragraphe SYNTHESE.
-# Convention : 5-6 bullets max pour rester lisible. Emoji choisi selon contenu :
-#   🟢/🔴 direction, ⚠️ alerte/divergence, 🎯 setup primaire, 🔴 setup ALT,
-#   ⚡ catalyseur, 🛡️ risque, 📅 timing, 💡 lecture, etc.
 SYNTHESE_BULLETS = [
-    ("🟢", "Direction HAUSSIÈRE confirmée",
-     "Pre-NY UP 173 pts FAIBLE (dashboard JCO + label 0% en HAUT 29398)"),
-    ("⚠️", "Divergence d'attention",
-     "5 confluences ↑ (15m/4H/D Bull + Liq Sweep YES) MAIS VWAP D Bear + pos_14d 97% saturation + P(expl) 12%"),
-    ("🎯", "Setup primaire LONG prudent",
-     "entrée OTE 29262-29291 (pullback) ou scaling 29311-29323 si rapide. SL strict <29262. Cibles modestes 29398 → +22/+43 pts"),
-    ("🔴", "Setup ALT SHORT (20%)",
-     "rejet 38.2%/Midnight + cassure 78.6% sur take-profit pré-CPI ou news Iran"),
-    ("⚡", "Wild card semaine",
-     "CPI mardi 14h30 (+3.8% YoY consensus), Cisco mer AMC, Walmart+Alibaba+AMAT jeu, NVDA 20 mai"),
+    ("🔴", "Direction BAISSIÈRE FORTE",
+     "Pre-NY DOWN 590 pts FORTE (vs 244 hier) — RUPTURE structurelle, 3 confluences (dashboard + 1H Bear + VWAP D Bear 4j)"),
+    ("⚠️", "Catalyseur dominant : Trump/Xi ÉCHEC",
+     "Sommet sans breakthrough — tech rotation profit-taking : Intel -4%, AMD/Micron -3%, NVDA -2%, NQ futures -1.6%"),
+    ("🎯", "Setup primaire SHORT",
+     "DOUBLE OBSTACLE Midnight (29563) ≈ 61.8% (29506). Cibles SOLIDES : Day L 29142 (-39 pts) → ext P50 -81 / P90 -165 pts. SL >78.6% (29606)"),
+    ("🟢", "Setup ALT LONG (25%)",
+     "Reclaim 78.6% (29606) + cassure 100% (29732) — invalidation BAISSIÈRE et retour HTF Bull (peu probable post-Trump/Xi)"),
+    ("⚡", "PIVOT semaine prochaine : NVDA",
+     "Q1 mardi 20 mai, EPS $1.76, implied ±3.32% — juge de paix unique du narrative AI post-CPI/Trump/Xi"),
     ("🛡️", "Gestion risque",
-     "SIZE RÉDUITE (quadruple prudence), watch VWAP D + Iran intra-day, close max 21h45 Paris"),
+     "SIZE NORMALE (amp FORTE), take-profit AMC pré-weekend obligatoire (close 21h45 Paris), pos_14d -18 pts en 24h = vraie rotation"),
 ]
 
 
@@ -412,7 +469,6 @@ def week_synthese_to_string(week_list):
 
 
 def synthese_bullets_to_string(bullets_list):
-    """Liste [(emoji, label, texte), ...] → 'emoji|label|texte § emoji|label|texte § ...'."""
     return " § ".join(f"{emoji}|{label}|{texte}" for (emoji, label, texte) in bullets_list)
 
 
@@ -465,6 +521,7 @@ def main():
         "--direction", DIRECTION,
         "--fibo", fmt_fibo_arg(fibo),
         "--midnight", str(int(MIDNIGHT_NY)),
+        "--somme_amp_5j", str(SOMME_AMP_5J),
         "--syn_biais", SYN_BIAIS,
         "--syn_setup", SYN_SETUP,
         "--syn_cibles", cibles_str,

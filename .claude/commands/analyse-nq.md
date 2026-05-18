@@ -41,7 +41,14 @@ python scripts/_run_chart.py nq_h4_bars.json "" \
 node src/cli/index.js ohlcv -n 300 > nq_daily_bars.json
 python scripts/_run_chart.py nq_daily_bars.json "" \
   "C:/Users/jcornier/claudeverstradingview/skills/nq-analyse-quotidienne/outputs/chart_d1.png" 0 D
+
+# H1 (300 bars ≈ 12 jours calendaires) — pour auto-calcul SOMME_AMP_5J bloc 2B
+# Pas de chart à générer, juste le fichier JSON lu par run_pdf.py
+# IMPORTANT : utiliser mcp__claudeverstradingview__chart_set_timeframe avec timeframe="60" avant
+node src/cli/index.js ohlcv -n 300 > nq_h1_bars.json
 ```
+
+**Note** : après la capture H1, repasser au timeframe Daily (1D) via le tool MCP pour laisser le chart dans un état propre.
 
 ### 4. Recherches web (minimum 4, idéalement 5-6)
 Adapter à la date courante. Recherches obligatoires :

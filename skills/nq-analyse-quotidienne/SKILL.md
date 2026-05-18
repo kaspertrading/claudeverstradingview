@@ -860,6 +860,18 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 
 ## Corrections & améliorations
 
+### Session 18 mai 2026 — Refonte bloc 2B (formule moyenne 6j + algo trades amp_reco/2)
+
+| Fix | Description |
+|-----|-------------|
+| Nouvelle formule amp_reco | `amp_reco[risque] = 0.25 × (somme_amp_5j + amp_ny[risque]) / 6` — moyenne sur 5 jours passés + jour courant estimé, puis 25%. Remplace l'ancienne `FIBO_COEFF × amp_ny`. |
+| Source `somme_amp_5j` | Auto-calculé par `compute_somme_amp_5j()` dans `run_pdf.py` à partir de `nq_h1_bars.json` (300 bars H1, capturé par le pipeline `/analyse-nq`). Filtre les sessions NY AM 13h-19h UTC (= 15h-21h Paris été) sur les 5 derniers jours ouvrés. |
+| Override manuel possible | Remplacer `SOMME_AMP_5J = compute_somme_amp_5j()` par `SOMME_AMP_5J = 1234.5` dans `run_pdf.py` si besoin de test/ajustement. |
+| Fallback rétrocompat | Si `somme_amp_5j = 0` (auto échoue, fichier H1 absent, etc.) → ancienne formule `FIBO_COEFF × amp_ny` réactivée automatiquement. |
+| Nouvel algo `calc_amp_plan` | 1er trade à `amp_reco`, trades suivants tous les `amp_reco/2`, continue tant que `level ≤ amp_estimée`. Ex : `amp_reco=100, total=300` → trades [100, 150, 200, 250, 300] = 5 trades, DD = 200+150+100+50+0 = 500 pts. |
+| Nouveau pipeline `/analyse-nq` | Étape capture H1 ajoutée après Daily : `chart_set_timeframe 60` puis `node src/cli/index.js ohlcv -n 300 > nq_h1_bars.json`. Puis retour Daily. |
+| Stabilité params | Formules hardcodées dans `generate_pdf.py` (pas lues de l'indicateur Pine) — l'indicateur peut varier pour tests, le script garde sa logique stable, ajustable explicitement si besoin. |
+
 ### Session 11 mai 2026 (4) — Section 7 wrap KeepTogether (page unique)
 
 | Fix | Description |

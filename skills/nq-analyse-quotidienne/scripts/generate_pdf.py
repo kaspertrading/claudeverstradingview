@@ -216,7 +216,7 @@ DOW_RATIOS = {
 FIBO_COEFF = 0.1965
 
 
-def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi'):
+def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi', somme_amp_5j=0):
     amp = day_high - day_low  # amplitude Pre-NY
 
     prices = {}
@@ -238,7 +238,7 @@ def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi'):
     def dd_max(plan):
         return round(sum(amp * (100 - ep) / 100 for ep in plan) * TICK)
 
-    # Nouvelle logique 2B : amplitudes recommandées par percentile × jour
+    # Bloc 2B — calcul des amp_ny par percentile × jour (ratios DOW)
     ratios = DOW_RATIOS.get(dow, DOW_RATIOS['Mercredi'])
     ratio_faible, ratio_modere, ratio_fort = ratios
 
@@ -246,12 +246,23 @@ def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi'):
     amp_ny_modere = ratio_modere * amp
     amp_ny_fort   = ratio_fort   * amp
 
-    amp_reco_faible = round(FIBO_COEFF * amp_ny_faible)
-    amp_reco_modere = round(FIBO_COEFF * amp_ny_modere)
-    amp_reco_fort   = round(FIBO_COEFF * amp_ny_fort)
+    # Bloc 2B — calcul des amp_reco
+    # NOUVELLE FORMULE (18 mai 2026) si somme_amp_5j fourni > 0 :
+    #   amp_reco[risque] = 0.25 × (somme_amp_5j + amp_ny[risque]) / 6
+    #   (moyenne sur 5 jours passés + jour courant estimé = 6 jours, puis 25%)
+    # ANCIENNE FORMULE (fallback rétrocompat) si somme_amp_5j = 0 :
+    #   amp_reco[risque] = FIBO_COEFF × amp_ny[risque]
+    if somme_amp_5j > 0:
+        amp_reco_faible = round(0.25 * (somme_amp_5j + amp_ny_faible) / 6)
+        amp_reco_modere = round(0.25 * (somme_amp_5j + amp_ny_modere) / 6)
+        amp_reco_fort   = round(0.25 * (somme_amp_5j + amp_ny_fort)   / 6)
+    else:
+        amp_reco_faible = round(FIBO_COEFF * amp_ny_faible)
+        amp_reco_modere = round(FIBO_COEFF * amp_ny_modere)
+        amp_reco_fort   = round(FIBO_COEFF * amp_ny_fort)
 
     return dict(amp=amp, prices=prices, pts=pts, amp_e=amp_e,
-                dd_max=dd_max, dow=dow,
+                dd_max=dd_max, dow=dow, somme_amp_5j=somme_amp_5j,
                 ratio_faible=ratio_faible, ratio_modere=ratio_modere, ratio_fort=ratio_fort,
                 amp_ny_faible=amp_ny_faible, amp_ny_modere=amp_ny_modere, amp_ny_fort=amp_ny_fort,
                 amp_reco_faible=amp_reco_faible,
@@ -259,12 +270,21 @@ def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi'):
                 amp_reco_fort=amp_reco_fort)
 
 
-def calc_amp_plan(step, total, tick):
-    if step <= 0:
+def calc_amp_plan(amp_reco, total, tick):
+    """Nouvelle méthode (18 mai 2026) :
+    - 1er trade à amp_reco
+    - Trades suivants tous les amp_reco/2
+    - On continue tant que level <= total (amp_estimée du niveau de risque)
+
+    Ex: amp_reco=100, total=300 → trades [100, 150, 200, 250, 300] = 5 trades
+        DD = 200 + 150 + 100 + 50 + 0 = 500 pts × tick = USD
+    """
+    if amp_reco <= 0:
         return 0, 0, []
     entries = []
-    level   = step
-    while level < total:
+    step = amp_reco / 2  # espacement entre trades suivants
+    level = amp_reco     # premier trade
+    while level <= total:
         entries.append(level)
         level += step
     if not entries:
@@ -340,7 +360,8 @@ def generate(args):
     # Détermination du jour de la semaine
     dow = args.dow if args.dow else detect_dow(args.date)
 
-    f = build_fibo(args.day_high, args.day_low, args.direction, fibo_override, dow=dow)
+    f = build_fibo(args.day_high, args.day_low, args.direction, fibo_override,
+                   dow=dow, somme_amp_5j=args.somme_amp_5j)
     amp        = f['amp']
     prices     = f['prices']
     pts        = f['pts']
@@ -1240,6 +1261,10 @@ if __name__ == '__main__':
     parser.add_argument('--direction', required=True,  choices=['HAUSSIÈRE','BAISSIÈRE'])
     parser.add_argument('--dow',       default='', choices=['', 'Lundi','Mardi','Mercredi','Jeudi','Vendredi'],
                         help='Jour de la semaine (pour ratios percentiles 2B). Auto-détecté si vide.')
+    parser.add_argument('--somme_amp_5j', type=float, default=0.0,
+                        help='Somme amplitudes (high-low) sessions NY AM 15h30-22h Paris des 5 derniers jours ouvrés. '
+                             'Si >0 → nouvelle formule 2B : amp_reco = 0.25 × (somme + amp_ny) / 6. '
+                             'Si =0 → fallback ancienne formule FIBO_COEFF × amp_ny.')
     parser.add_argument('--fibo',      default='',
                         help='Ex: "38.2:26620,50.0:26586,61.8:26552,70.5:26527,78.6:26504"')
     parser.add_argument('--fg_score',  type=int, required=True)
