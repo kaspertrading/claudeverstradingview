@@ -749,29 +749,26 @@ def generate(args):
     story.append(Spacer(1, 4))
 
     amp_notes = {
-        'FAIBLE':  '10% des jours dépassent — conditions calmes',
-        'MODÉRÉ':  '25% des jours dépassent — régime standard',
-        'FORT':    '50% des jours dépassent — baseline agressive',
+        'FAIBLE':  '10% des jours dépassent',
+        'MODÉRÉ':  '25% des jours dépassent',
+        'FORT':    '50% des jours dépassent',
     }
-    amp_data = [['RISQUE','% DÉP.','RATIO','AMP. NY\n(estimée)','AMP. ENTRÉE\n(recommandée)','NB ENTRÉES','DD MAX','NOTE']]
+    amp_data = [['RISQUE','% DÉP.','RATIO','AMP. NY\n(estimée)','AMP. ENTRÉE\n(recommandée)','NOTE']]
     for label, pct_dep, ratio, amp_ny, amp_reco, zcol in [
         ('FAIBLE', '10%', ratio_faible, amp_ny_faible, amp_reco_faible, C_GREEN),
         ('MODÉRÉ', '25%', ratio_modere, amp_ny_modere, amp_reco_modere, C_YELLOW),
         ('FORT',   '50%', ratio_fort,   amp_ny_fort,   amp_reco_fort,   C_RED),
     ]:
-        n, dd_usd, _ = calc_amp_plan(amp_reco, amp, TICK)
         amp_data.append([
             cell(label,                    zcol,   True),
             cell(pct_dep,                  C_GREY, True),
             cell(f'{ratio:.2f}x',          C_WHITE, True),
             cell(f'{round(amp_ny)} pts',   C_GREY),
             cell(f'{amp_reco} pts',        zcol,   True),
-            cell(f'{n}',                   zcol,   True),
-            cell(f'{dd_usd} $',            zcol,   True),
             cell(amp_notes[label],         C_GREY),
         ])
     at = Table(amp_data,
-               colWidths=[USABLE*w for w in [0.09,0.07,0.08,0.12,0.14,0.09,0.10,0.31]],
+               colWidths=[USABLE*w for w in [0.11,0.09,0.10,0.17,0.20,0.33]],
                repeatRows=1)
     at.setStyle(TableStyle([
         ('BACKGROUND',  (0,0),(-1,0), C_BORDER),
@@ -787,7 +784,6 @@ def generate(args):
         ('BOTTOMPADDING',(0,0),(-1,-1),6),
         ('LEFTPADDING', (0,0),(-1,-1),4),
         ('RIGHTPADDING',(0,0),(-1,-1),4),
-        ('BACKGROUND',  (6,1),(6,-1), colors.HexColor('#1A0800')),
     ]))
     story.append(at)
     story.append(Spacer(1,5))
