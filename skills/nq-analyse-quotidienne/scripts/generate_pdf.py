@@ -215,6 +215,11 @@ DOW_RATIOS = {
 # (0.382 + 0.118 + 0.118 + 0.168) / 4 = 0.1965
 FIBO_COEFF = 0.1965
 
+# AMP_RECO_STEP_RATIO = espacement entre trades successifs (bloc 2B)
+# 1er trade à amp_reco, puis trades suivants tous les amp_reco × ratio
+# 0.5 → 5 trades, 0.6 → 4 trades (moins de trades, plus espacés)
+AMP_RECO_STEP_RATIO = 0.6
+
 
 def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi', somme_amp_5j=0):
     amp = day_high - day_low  # amplitude Pre-NY
@@ -271,19 +276,19 @@ def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi', somm
 
 
 def calc_amp_plan(amp_reco, total, tick):
-    """Nouvelle méthode (18 mai 2026) :
+    """Méthode (18 mai 2026, ratio ajusté) :
     - 1er trade à amp_reco
-    - Trades suivants tous les amp_reco/2
+    - Trades suivants tous les amp_reco × AMP_RECO_STEP_RATIO (défaut 0.6)
     - On continue tant que level <= total (amp_estimée du niveau de risque)
 
-    Ex: amp_reco=100, total=300 → trades [100, 150, 200, 250, 300] = 5 trades
-        DD = 200 + 150 + 100 + 50 + 0 = 500 pts × tick = USD
+    Ex avec ratio=0.6 : amp_reco=100, total=300 → trades [100, 160, 220, 280] = 4 trades
+        DD = 200 + 140 + 80 + 20 = 440 pts × tick = USD
     """
     if amp_reco <= 0:
         return 0, 0, []
     entries = []
-    step = amp_reco / 2  # espacement entre trades suivants
-    level = amp_reco     # premier trade
+    step = amp_reco * AMP_RECO_STEP_RATIO  # espacement entre trades suivants
+    level = amp_reco                       # premier trade
     while level <= total:
         entries.append(level)
         level += step

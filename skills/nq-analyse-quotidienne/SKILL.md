@@ -860,6 +860,17 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 
 ## Corrections & améliorations
 
+### Session 18 mai 2026 (bis) — Bloc 2B : ratio d'espacement trades 0.5 → 0.6
+
+| Fix | Description |
+|-----|-------------|
+| Demande | Réduire le nombre de trades générés par `calc_amp_plan` — 5 trades sur scénario typique trop dense, viser 3-4 trades plus espacés |
+| Nouveau paramètre | Constante `AMP_RECO_STEP_RATIO = 0.6` ajoutée dans `generate_pdf.py` (proche de `FIBO_COEFF`). Remplace le hardcode `amp_reco / 2`. |
+| Nouvel algo | 1er trade à `amp_reco`, trades suivants tous les `amp_reco × 0.6` (au lieu de `amp_reco / 2` = ×0.5), continue tant que `level ≤ amp_estimée` |
+| Validation chiffrée | `amp_reco=100, total=300` → ANCIEN trades=[100,150,200,250,300]=5 / NOUVEAU trades=[100,160,220,280]=4 trades, DD = 200+140+80+20 = 440 pts (vs 500) |
+| Effet attendu | Moins de trades, espacement plus large, DD légèrement réduit, exécution plus sélective sur les retournements forts |
+| Ajustabilité | Modifier `AMP_RECO_STEP_RATIO` (0.5 = max trades, 0.7+ = très peu de trades) selon retour expérience |
+
 ### Session 18 mai 2026 — Refonte bloc 2B (formule moyenne 6j + algo trades amp_reco/2)
 
 | Fix | Description |
