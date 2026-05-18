@@ -750,7 +750,7 @@ def generate(args):
     story.append(Paragraph(
         f"Calcul du drawdown maximal par rapport à l'amplitude NY estimée modérée "
         f"({round(amp_ny_modere)} pts). "
-        f"Trades de 1 micro (MNQ = 2$/pt). 1ʳᵉ entrée à l'amplitude recommandée, "
+        f"Trades de 1 micro (MNQ = 2$/pt). 1ère entrée à l'amplitude recommandée, "
         f"entrées suivantes espacées de {int(AMP_RECO_STEP_RATIO*100)}% de l'amplitude recommandée.",
         S_SMALL))
     story.append(Spacer(1, 4))
