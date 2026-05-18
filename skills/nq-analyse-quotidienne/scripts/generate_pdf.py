@@ -689,58 +689,9 @@ def generate(args):
         S_DIR_LINE))
     story.append(Spacer(1, 8))
 
-    # 2A — Tableau Fibo
-    if args.direction == 'HAUSSIÈRE':
-        titre_2a  = '2A — NIVEAUX FIBO : ENTRÉES LONG (retracements depuis le haut)'
-        detail_2a = 'Direction HAUSSIÈRE : entrée LONG sur retracements depuis le haut. Niveaux lus sur indicateur. Coef 0.65. 1 MNQ = 2$/pt.'
-    else:
-        titre_2a  = '2A — NIVEAUX FIBO : ENTRÉES SHORT (retracements depuis le bas)'
-        detail_2a = 'Direction BAISSIÈRE : entrée SHORT sur retracements depuis le bas. Niveaux lus sur indicateur. Coef 0.65. 1 MNQ = 2$/pt.'
-    story.append(Paragraph(titre_2a, S_H2))
-    story.append(Paragraph(detail_2a, S_SMALL))
-    fibo_data = [['NIVEAU', 'PRIX', 'RETRACE', 'AMP ENTRÉE\n(coef 0,65)',
-                  'NB ENTRÉES', 'DD MAX\n(→ inv.)', 'PROBA', 'ZONE']]
-    for p in FIBO_PCTS:
-        zcol = FCMAP[p]
-        fibo_data.append([
-            cell(f'{p:.1f} %',  zcol, True),
-            cell(f'{prices[p]}', zcol, True),
-            cell(f'{signe}{pts[p]} pts', zcol),
-            cell(f'{amp_e[p]} pts', zcol, True),
-            cell(f'{len(ENTRY_PLANS[p])}', zcol, True),
-            cell(f'{dd_max(ENTRY_PLANS[p])} $', zcol, True),
-            cell(f'{PROBA_REACH[p]*100:.0f} %', zcol, True),
-            cell(FIBO_ZONES[p], zcol),
-        ])
-    ft = Table(fibo_data,
-               colWidths=[USABLE*w for w in [0.10,0.12,0.12,0.12,0.09,0.10,0.08,0.27]],
-               repeatRows=1)
-    ft.setStyle(TableStyle([
-        ('BACKGROUND',  (0,0),(-1,0), C_BORDER),
-        ('TEXTCOLOR',   (0,0),(-1,0), C_GOLD),
-        ('FONTNAME',    (0,0),(-1,0), 'Helvetica-Bold'),
-        ('FONTSIZE',    (0,0),(-1,0), 7.5),
-        ('FONTSIZE',    (0,1),(-1,-1),8.5),
-        ('FONTNAME',    (0,1),(-1,-1),'Helvetica'),
-        ('ROWBACKGROUNDS',(0,1),(-1,-1),[C_PANEL,C_BG]),
-        ('GRID',        (0,0),(-1,-1),0.4,C_BORDER),
-        ('VALIGN',      (0,0),(-1,-1),'MIDDLE'),
-        ('TOPPADDING',  (0,0),(-1,-1),6),
-        ('BOTTOMPADDING',(0,0),(-1,-1),6),
-        ('LEFTPADDING', (0,0),(-1,-1),5),
-        ('RIGHTPADDING',(0,0),(-1,-1),5),
-        ('BACKGROUND',  (5,1),(5,-1), colors.HexColor('#1A0800')),
-    ]))
-    story.append(ft)
-    story.append(Spacer(1,4))
+    # 2A — Amplitudes d'entrée recommandées (par percentile × jour)
     story.append(Paragraph(
-        f'OTE : {ote_lo}–{ote_hi}  |  Probas sur 581 sessions NQ  |  1 MNQ = 2$/pt',
-        S_SMALL))
-    story.append(Spacer(1,12))
-
-    # 2B — Amplitudes d'entrée recommandées (par percentile × jour)
-    story.append(Paragraph(
-        f"2B — AMPLITUDES D'ENTRÉE : FAIBLE / MODÉRÉ / FORT — {dow.upper()}",
+        f"2A — AMPLITUDES D'ENTRÉE : FAIBLE / MODÉRÉ / FORT — {dow.upper()}",
         S_H2))
     story.append(Paragraph(
         f"Amplitude Pre-NY = {amp:.0f} pts  |  Ratios NY/PreNY par percentile (stats NQ 2024–2026)  |  "
@@ -790,6 +741,58 @@ def generate(args):
     story.append(Paragraph(
         f'Jour : {dow}  |  FAIBLE={amp_reco_faible} pts · MODÉRÉ={amp_reco_modere} pts · FORT={amp_reco_fort} pts  |  '
         f'1 MNQ = 2$/pt (4 ticks × 0,50$)', S_SMALL))
+    story.append(Spacer(1, 12))
+
+    # 2B — Amplitude & Drawdown (référence = amp_ny modérée)
+    story.append(Paragraph(
+        "2B — AMPLITUDE & DRAWDOWN — 1 MICRO PAR ENTRÉE",
+        S_H2))
+    story.append(Paragraph(
+        f"Calcul du drawdown maximal par rapport à l'amplitude NY estimée modérée "
+        f"({round(amp_ny_modere)} pts). "
+        f"Trades de 1 micro (MNQ = 2$/pt). 1ʳᵉ entrée à l'amplitude recommandée, "
+        f"entrées suivantes espacées de {int(AMP_RECO_STEP_RATIO*100)}% de l'amplitude recommandée.",
+        S_SMALL))
+    story.append(Spacer(1, 4))
+
+    dd_data = [['RISQUE', 'AMPLITUDE\n(recommandée)', 'NB ENTRÉES', 'DD MAX']]
+    # Ordre : FAIBLE (amp_reco la plus grande) en haut, FORT (la plus petite) en bas
+    for label, amp_reco, zcol in [
+        ('FAIBLE', amp_reco_faible, C_GREEN),
+        ('MODÉRÉ', amp_reco_modere, C_YELLOW),
+        ('FORT',   amp_reco_fort,   C_RED),
+    ]:
+        n, dd_usd, _ = calc_amp_plan(amp_reco, amp_ny_modere, TICK)
+        dd_data.append([
+            cell(label,                zcol,   True),
+            cell(f'{amp_reco} pts',    zcol,   True),
+            cell(f'{n}',               zcol,   True),
+            cell(f'{dd_usd} $',        zcol,   True),
+        ])
+    ddt = Table(dd_data,
+                colWidths=[USABLE*w for w in [0.18, 0.27, 0.22, 0.33]],
+                repeatRows=1)
+    ddt.setStyle(TableStyle([
+        ('BACKGROUND',  (0,0),(-1,0), C_BORDER),
+        ('TEXTCOLOR',   (0,0),(-1,0), C_GOLD),
+        ('FONTNAME',    (0,0),(-1,0), 'Helvetica-Bold'),
+        ('FONTSIZE',    (0,0),(-1,0), 7.5),
+        ('FONTSIZE',    (0,1),(-1,-1),8.5),
+        ('FONTNAME',    (0,1),(-1,-1),'Helvetica'),
+        ('ROWBACKGROUNDS',(0,1),(-1,-1),[C_PANEL,C_BG]),
+        ('GRID',        (0,0),(-1,-1),0.4,C_BORDER),
+        ('VALIGN',      (0,0),(-1,-1),'MIDDLE'),
+        ('TOPPADDING',  (0,0),(-1,-1),6),
+        ('BOTTOMPADDING',(0,0),(-1,-1),6),
+        ('LEFTPADDING', (0,0),(-1,-1),4),
+        ('RIGHTPADDING',(0,0),(-1,-1),4),
+    ]))
+    story.append(ddt)
+    story.append(Spacer(1, 5))
+    story.append(Paragraph(
+        f'Référence amplitude NY modérée : {round(amp_ny_modere)} pts  |  '
+        f'Espacement entrées : {int(AMP_RECO_STEP_RATIO*100)}% de l\'amplitude recommandée  |  '
+        f'1 MNQ = 2$/pt', S_SMALL))
 
     # ── 3. NEWS ───────────────────────────────────────────────────────────────
     story += sec('3 / NEWS DU JOUR — IMPACT NASDAQ (heures Paris, offset +6h)')
