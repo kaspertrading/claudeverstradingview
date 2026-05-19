@@ -220,6 +220,11 @@ FIBO_COEFF = 0.1965
 # 0.5 → 5 trades, 0.6 → 4 trades (moins de trades, plus espacés)
 AMP_RECO_STEP_RATIO = 0.6
 
+# AMP_RECO_AVG_COEF = coefficient appliqué à la moyenne pondérée (somme + amp_ny) / 6
+# pour calculer amp_reco du bloc 2B (nouvelle formule depuis 18 mai 2026)
+# 0.25 = formule initiale, 0.3 = amp_reco plus large (moins de trades sur 2B)
+AMP_RECO_AVG_COEF = 0.3
+
 
 def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi', somme_amp_5j=0):
     amp = day_high - day_low  # amplitude Pre-NY
@@ -253,14 +258,14 @@ def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi', somm
 
     # Bloc 2B — calcul des amp_reco
     # NOUVELLE FORMULE (18 mai 2026) si somme_amp_5j fourni > 0 :
-    #   amp_reco[risque] = 0.25 × (somme_amp_5j + amp_ny[risque]) / 6
-    #   (moyenne sur 5 jours passés + jour courant estimé = 6 jours, puis 25%)
+    #   amp_reco[risque] = AMP_RECO_AVG_COEF × (somme_amp_5j + amp_ny[risque]) / 6
+    #   (moyenne sur 5 jours passés + jour courant estimé = 6 jours, puis coef)
     # ANCIENNE FORMULE (fallback rétrocompat) si somme_amp_5j = 0 :
     #   amp_reco[risque] = FIBO_COEFF × amp_ny[risque]
     if somme_amp_5j > 0:
-        amp_reco_faible = round(0.25 * (somme_amp_5j + amp_ny_faible) / 6)
-        amp_reco_modere = round(0.25 * (somme_amp_5j + amp_ny_modere) / 6)
-        amp_reco_fort   = round(0.25 * (somme_amp_5j + amp_ny_fort)   / 6)
+        amp_reco_faible = round(AMP_RECO_AVG_COEF * (somme_amp_5j + amp_ny_faible) / 6)
+        amp_reco_modere = round(AMP_RECO_AVG_COEF * (somme_amp_5j + amp_ny_modere) / 6)
+        amp_reco_fort   = round(AMP_RECO_AVG_COEF * (somme_amp_5j + amp_ny_fort)   / 6)
     else:
         amp_reco_faible = round(FIBO_COEFF * amp_ny_faible)
         amp_reco_modere = round(FIBO_COEFF * amp_ny_modere)
@@ -1267,7 +1272,7 @@ if __name__ == '__main__':
                         help='Jour de la semaine (pour ratios percentiles 2B). Auto-détecté si vide.')
     parser.add_argument('--somme_amp_5j', type=float, default=0.0,
                         help='Somme amplitudes (high-low) sessions NY AM 15h30-22h Paris des 5 derniers jours ouvrés. '
-                             'Si >0 → nouvelle formule 2B : amp_reco = 0.25 × (somme + amp_ny) / 6. '
+                             'Si >0 → nouvelle formule 2B : amp_reco = AMP_RECO_AVG_COEF × (somme + amp_ny) / 6. '
                              'Si =0 → fallback ancienne formule FIBO_COEFF × amp_ny.')
     parser.add_argument('--fibo',      default='',
                         help='Ex: "38.2:26620,50.0:26586,61.8:26552,70.5:26527,78.6:26504"')

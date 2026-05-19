@@ -860,6 +860,17 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 
 ## Corrections & améliorations
 
+### Session 19 mai 2026 — Bloc 2B : coef moyenne pondérée 0.25 → 0.3
+
+| Fix | Description |
+|-----|-------------|
+| Demande | Élargir l'amplitude recommandée — coef 0.25 trop conservateur sur scénarios à grosse volatilité |
+| Nouveau paramètre | Constante `AMP_RECO_AVG_COEF = 0.3` ajoutée dans `generate_pdf.py` (proche de `AMP_RECO_STEP_RATIO`). Remplace le hardcode `0.25`. |
+| Nouvelle formule | `amp_reco[risque] = AMP_RECO_AVG_COEF × (somme_amp_5j + amp_ny[risque]) / 6` (au lieu de × 0.25) |
+| Validation chiffrée | Scénario amp_ny_modere=453, somme_5j=2500 → ANCIEN amp_reco=123 / NOUVEAU amp_reco=148 (+25 pts, +20%) |
+| Effet attendu | Premier point d'entrée plus loin = moins de trades dans le 2B (DD légèrement plus large mais moins d'expositions) |
+| Ajustabilité | Modifier `AMP_RECO_AVG_COEF` selon retour : 0.2 = très conservateur, 0.3 = défaut, 0.4 = très agressif |
+
 ### Session 18 mai 2026 (bis) — Bloc 2B : ratio d'espacement trades 0.5 → 0.6
 
 | Fix | Description |
