@@ -195,20 +195,21 @@ TICK = 2.0
 
 #
 # Ratios percentiles NY/PreNY par jour de la semaine
-# Source : Pine Script JCO NY Amplitude Levels v1.2 — stats NQ 2024-2026
+# Source : Pine Script JCO NY Amplitude Levels v1.13 — stats NQ 2024-2026
 # Index 0=Lundi ... 4=Vendredi
 #
-# P90 = Faible (10% des jours dépassent cette amplitude)
-# P75 = Modéré (25% des jours dépassent)
-# P50 = Fort   (50% des jours dépassent)
+# Sémantique v1.10 (Pine) :
+#   P50 = Faible risque (50% jours dépassent — petite amplitude attendue)
+#   P90 = Fort risque   (10% jours dépassent — grande amplitude attendue)
+#   (P75 ancien "Modéré" supprimé en Pine v1.9 — conservé ici en informatif)
 #
 DOW_RATIOS = {
-    # jour:    (P90_faible, P75_modere, P50_fort)
-    'Lundi':     (1.27, 0.92, 0.65),
-    'Mardi':     (1.26, 1.02, 0.77),
-    'Mercredi':  (1.79, 1.22, 0.78),
-    'Jeudi':     (1.33, 1.03, 0.78),
-    'Vendredi':  (1.42, 0.90, 0.70),
+    # jour:    (P50_faible, P75_info, P90_fort)
+    'Lundi':     (0.65, 0.92, 1.27),
+    'Mardi':     (0.77, 1.02, 1.26),
+    'Mercredi':  (0.78, 1.22, 1.79),
+    'Jeudi':     (0.78, 1.03, 1.33),
+    'Vendredi':  (0.70, 0.90, 1.42),
 }
 
 # FIBO_COEFF = moyenne des 4 distances inter-niveaux Fibo (0/38.2/50/61.8/78.6)
@@ -220,10 +221,13 @@ FIBO_COEFF = 0.1965
 # 0.5 → 5 trades, 0.6 → 4 trades (moins de trades, plus espacés)
 AMP_RECO_STEP_RATIO = 0.6
 
-# AMP_RECO_AVG_COEF = coefficient appliqué à la moyenne pondérée (somme + amp_ny) / 6
-# pour calculer amp_reco du bloc 2B (nouvelle formule depuis 18 mai 2026)
-# 0.25 = formule initiale, 0.3 = amp_reco plus large (moins de trades sur 2B)
-AMP_RECO_AVG_COEF = 0.3
+# Coefficients Amp Reco — alignés sur Pine v1.13 (changelog v1.11)
+# Formule Pine : avg_reco = (amp_ny_P90 + somme_amp_5j) / (N+1)
+#   amp_reco_faible = round(AMP_RECO_COEF_FAIBLE × avg_reco)   # 0.30 défaut Pine
+#   amp_reco_fort   = round(AMP_RECO_COEF_FORT   × avg_reco)   # 0.20 défaut Pine
+AMP_RECO_COEF_FAIBLE = 0.30
+AMP_RECO_COEF_FORT   = 0.20
+AMP_RECO_N_DAYS      = 5       # somme sur 5 jours précédents (Pine default)
 
 
 def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi', somme_amp_5j=0):
@@ -248,28 +252,39 @@ def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi', somm
     def dd_max(plan):
         return round(sum(amp * (100 - ep) / 100 for ep in plan) * TICK)
 
-    # Bloc 2B — calcul des amp_ny par percentile × jour (ratios DOW)
+    # Bloc 2A — calcul des amp_ny par percentile × jour (ratios DOW)
+    # Sémantique Pine v1.10 :
+    #   FAIBLE risque = P50 ratio (mini amp) — 50% jours dépassent
+    #   FORT risque   = P90 ratio (maxi amp) — 10% jours dépassent
     ratios = DOW_RATIOS.get(dow, DOW_RATIOS['Mercredi'])
     ratio_faible, ratio_modere, ratio_fort = ratios
 
-    amp_ny_faible = ratio_faible * amp
-    amp_ny_modere = ratio_modere * amp
-    amp_ny_fort   = ratio_fort   * amp
+    amp_ny_faible = ratio_faible * amp   # P50 × Pre-NY (mini)
+    amp_ny_modere = ratio_modere * amp   # P75 × Pre-NY (info uniquement)
+    amp_ny_fort   = ratio_fort   * amp   # P90 × Pre-NY (maxi)
 
-    # Bloc 2B — calcul des amp_reco
-    # NOUVELLE FORMULE (18 mai 2026) si somme_amp_5j fourni > 0 :
-    #   amp_reco[risque] = AMP_RECO_AVG_COEF × (somme_amp_5j + amp_ny[risque]) / 6
-    #   (moyenne sur 5 jours passés + jour courant estimé = 6 jours, puis coef)
-    # ANCIENNE FORMULE (fallback rétrocompat) si somme_amp_5j = 0 :
-    #   amp_reco[risque] = FIBO_COEFF × amp_ny[risque]
+    # Bloc 2A — calcul des amp_reco aligné sur Pine v1.13 :
+    # Pine utilise UN SEUL avg_reco basé sur amp_ny_P90 (la plus grande) :
+    #   avg_reco = (amp_ny_P90 + somme_amp_5j) / (N+1)
+    # Puis deux coefficients distincts :
+    #   amp_reco_faible = round(0.30 × avg_reco)
+    #   amp_reco_fort   = round(0.20 × avg_reco)
+    # Fallback rétrocompat si somme_amp_5j = 0 : ancienne formule FIBO_COEFF × amp_ny
+    reco_div = AMP_RECO_N_DAYS + 1   # 5 jours + 1 = 6
+
     if somme_amp_5j > 0:
-        amp_reco_faible = round(AMP_RECO_AVG_COEF * (somme_amp_5j + amp_ny_faible) / 6)
-        amp_reco_modere = round(AMP_RECO_AVG_COEF * (somme_amp_5j + amp_ny_modere) / 6)
-        amp_reco_fort   = round(AMP_RECO_AVG_COEF * (somme_amp_5j + amp_ny_fort)   / 6)
+        # Formule Pine v1.13 — avg unique basé sur P90 (= amp_ny_fort dans notre sémantique)
+        avg_reco = (amp_ny_fort + somme_amp_5j) / reco_div
+        amp_reco_faible = round(AMP_RECO_COEF_FAIBLE * avg_reco)
+        amp_reco_fort   = round(AMP_RECO_COEF_FORT   * avg_reco)
+        # Modéré conservé pour compat narrative : avg avec P75 + coef faible
+        amp_reco_modere = round(AMP_RECO_COEF_FAIBLE * (amp_ny_modere + somme_amp_5j) / reco_div)
     else:
+        # Fallback : ancienne formule FIBO_COEFF × amp_ny (sans historique 5j)
         amp_reco_faible = round(FIBO_COEFF * amp_ny_faible)
         amp_reco_modere = round(FIBO_COEFF * amp_ny_modere)
         amp_reco_fort   = round(FIBO_COEFF * amp_ny_fort)
+        avg_reco = 0  # pas calculé en fallback
 
     return dict(amp=amp, prices=prices, pts=pts, amp_e=amp_e,
                 dd_max=dd_max, dow=dow, somme_amp_5j=somme_amp_5j,
@@ -277,7 +292,8 @@ def build_fibo(day_high, day_low, direction, fibo_override, dow='Mercredi', somm
                 amp_ny_faible=amp_ny_faible, amp_ny_modere=amp_ny_modere, amp_ny_fort=amp_ny_fort,
                 amp_reco_faible=amp_reco_faible,
                 amp_reco_modere=amp_reco_modere,
-                amp_reco_fort=amp_reco_fort)
+                amp_reco_fort=amp_reco_fort,
+                avg_reco=avg_reco)
 
 
 def calc_amp_plan(amp_reco, total, tick):
@@ -694,26 +710,26 @@ def generate(args):
         S_DIR_LINE))
     story.append(Spacer(1, 8))
 
-    # 2A — Amplitudes d'entrée recommandées (par percentile × jour)
+    # 2A — Amplitudes d'entrée recommandées (aligné Pine v1.13)
     story.append(Paragraph(
-        f"2A — AMPLITUDES D'ENTRÉE : FAIBLE / MODÉRÉ / FORT — {dow.upper()}",
+        f"2A — AMPLITUDES D'ENTRÉE : FAIBLE / FORT — {dow.upper()}",
         S_H2))
     story.append(Paragraph(
-        f"Amplitude Pre-NY = {amp:.0f} pts  |  Ratios NY/PreNY par percentile (stats NQ 2024–2026)  |  "
-        f"FIBO_COEFF = {FIBO_COEFF} (moyenne distances inter-niveaux Fibo)",
+        f"Amplitude Pre-NY = {amp:.0f} pts  |  Σ Amp. NY 5j = {round(f['somme_amp_5j'])} pts  |  "
+        f"avg_reco = (Amp NY P90 + Σ5j) / 6 = {round(f['avg_reco'])} pts  |  "
+        f"Reco Faible = {int(AMP_RECO_COEF_FAIBLE*100)}% × avg · Reco Fort = {int(AMP_RECO_COEF_FORT*100)}% × avg",
         S_SMALL))
     story.append(Spacer(1, 4))
 
     amp_notes = {
-        'FAIBLE':  '10% des jours dépassent',
-        'MODÉRÉ':  '25% des jours dépassent',
-        'FORT':    '50% des jours dépassent',
+        'FAIBLE':  '50% des jours dépassent (mini)',
+        'FORT':    '10% des jours dépassent (maxi)',
     }
     amp_data = [['RISQUE','% DÉP.','RATIO','AMP. NY\n(estimée)','AMP. ENTRÉE\n(recommandée)','NOTE']]
+    # Ordre Pine v1.10 : FAIBLE (P50, amp mini) en haut, FORT (P90, amp maxi) en bas
     for label, pct_dep, ratio, amp_ny, amp_reco, zcol in [
-        ('FAIBLE', '10%', ratio_faible, amp_ny_faible, amp_reco_faible, C_GREEN),
-        ('MODÉRÉ', '25%', ratio_modere, amp_ny_modere, amp_reco_modere, C_YELLOW),
-        ('FORT',   '50%', ratio_fort,   amp_ny_fort,   amp_reco_fort,   C_RED),
+        ('FAIBLE', '50%', ratio_faible, amp_ny_faible, amp_reco_faible, C_GREEN),
+        ('FORT',   '10%', ratio_fort,   amp_ny_fort,   amp_reco_fort,   C_RED),
     ]:
         amp_data.append([
             cell(label,                    zcol,   True),
@@ -744,30 +760,30 @@ def generate(args):
     story.append(at)
     story.append(Spacer(1,5))
     story.append(Paragraph(
-        f'Jour : {dow}  |  FAIBLE={amp_reco_faible} pts · MODÉRÉ={amp_reco_modere} pts · FORT={amp_reco_fort} pts  |  '
+        f'Jour : {dow}  |  FAIBLE = {amp_reco_faible} pts · FORT = {amp_reco_fort} pts  |  '
         f'1 MNQ = 2$/pt (4 ticks × 0,50$)', S_SMALL))
     story.append(Spacer(1, 12))
 
-    # 2B — Amplitude & Drawdown (référence = amp_ny modérée)
+    # 2B — Amplitude & Drawdown (référence = Amp NY P90 / FORT, cf Pine)
     story.append(Paragraph(
         "2B — AMPLITUDE & DRAWDOWN — 1 MICRO PAR ENTRÉE",
         S_H2))
     story.append(Paragraph(
-        f"Calcul du drawdown maximal par rapport à l'amplitude NY estimée modérée "
-        f"({round(amp_ny_modere)} pts). "
+        f"Calcul du drawdown maximal par rapport à l'amplitude NY estimée P90/FORT "
+        f"({round(amp_ny_fort)} pts) — référence Pine pour avg_reco. "
         f"Trades de 1 micro (MNQ = 2$/pt). 1ère entrée à l'amplitude recommandée, "
         f"entrées suivantes espacées de {int(AMP_RECO_STEP_RATIO*100)}% de l'amplitude recommandée.",
         S_SMALL))
     story.append(Spacer(1, 4))
 
     dd_data = [['RISQUE', 'AMPLITUDE\n(recommandée)', 'NB ENTRÉES', 'DD MAX']]
-    # Ordre : FAIBLE (amp_reco la plus grande) en haut, FORT (la plus petite) en bas
+    # Ordre Pine v1.10 : FAIBLE (amp_reco la plus grande) en haut, FORT (la plus petite) en bas
+    # Référence DD = amp_ny_fort (P90) — cohérent avec Pine où avg_reco utilise P90
     for label, amp_reco, zcol in [
         ('FAIBLE', amp_reco_faible, C_GREEN),
-        ('MODÉRÉ', amp_reco_modere, C_YELLOW),
         ('FORT',   amp_reco_fort,   C_RED),
     ]:
-        n, dd_usd, _ = calc_amp_plan(amp_reco, amp_ny_modere, TICK)
+        n, dd_usd, _ = calc_amp_plan(amp_reco, amp_ny_fort, TICK)
         dd_data.append([
             cell(label,                zcol,   True),
             cell(f'{amp_reco} pts',    zcol,   True),
@@ -795,7 +811,7 @@ def generate(args):
     story.append(ddt)
     story.append(Spacer(1, 5))
     story.append(Paragraph(
-        f'Référence amplitude NY modérée : {round(amp_ny_modere)} pts  |  '
+        f'Référence amplitude NY FORT (P90) : {round(amp_ny_fort)} pts  |  '
         f'Espacement entrées : {int(AMP_RECO_STEP_RATIO*100)}% de l\'amplitude recommandée  |  '
         f'1 MNQ = 2$/pt', S_SMALL))
 

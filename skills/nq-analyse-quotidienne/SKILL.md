@@ -860,6 +860,21 @@ Si un élément manque → enrichir avant génération, ne pas se contenter d'un
 
 ## Corrections & améliorations
 
+### Session 2 juin 2026 — Alignement Bloc 2A/2B sur Pine v1.13 (formule unique, sémantique v1.10)
+
+| Fix | Description |
+|-----|-------------|
+| Pb identifié | Écart bloc 2A entre PDF et indicateur live : ma ligne FAIBLE affichait P90 (maxi) alors que Pine v1.10 affiche P50 (mini). Calcul amp_reco aussi divergent (3 niveaux × coef 0.30 vs 2 niveaux × coefs 0.30/0.20). |
+| Sémantique corrigée | Pine v1.10 : « petite amp = faible risque, grande amp = gros risque ». PDF FAIBLE = P50 (vert, mini) en haut, FORT = P90 (rouge, maxi) en bas. Modéré (P75) supprimé du rendu (cohérent Pine v1.9). |
+| Formule alignée | `avg_reco = (amp_ny_P90 + Σ Amp NY 5j) / 6` puis `reco_faible = round(0.30 × avg)` et `reco_fort = round(0.20 × avg)`. Constantes `AMP_RECO_COEF_FAIBLE=0.30` / `AMP_RECO_COEF_FORT=0.20` / `AMP_RECO_N_DAYS=5`. |
+| Validation chiffrée | Dashboard live mardi : Pre-NY=266.9, Σ5j=1685 → Pine affiche Reco 101/67. Mon Python avec mêmes inputs : 101/67 ✓ MATCH PARFAIT. |
+| DOW_RATIOS réordonnés | Anciennement `(P90, P75, P50)` (= "Faible, Modéré, Fort" inversé). Maintenant `(P50, P75, P90)` (= "Faible, info, Fort" aligné Pine v1.10). |
+| Tableau 2A | Passe de 3 lignes à **2 lignes** (FAIBLE/FORT). Header sous-titre montre `avg_reco`, `Σ5j`, coefs appliqués. % dépassement corrigé : FAIBLE=50%, FORT=10%. |
+| Tableau 2B | Référence DD passe de `amp_ny_modere` (P75) à `amp_ny_fort` (P90) — cohérent avec Pine où avg_reco utilise P90. 2 lignes au lieu de 3. |
+| Fenêtre Σ5j alignée | `compute_somme_amp_5j()` utilise maintenant fenêtre Pine 15h00-22h Paris (proxy de 15h30-22h car barres H1 alignées sur heures pleines). Détection CEST/CET en Python pur (sans zoneinfo/tzdata). |
+| Approximation H1 | Écart résiduel ~10-15% sur `Σ5j` vs Pine live à cause de la granularité H1 (Pine accumule sur la timeframe courante, plus fine). Acceptable pour usage analyse quotidienne. |
+| Backward compat | Fallback ancienne formule `FIBO_COEFF × amp_ny` conservé si `somme_amp_5j=0`. Niveau MODÉRÉ conservé en interne (`amp_reco_modere`) pour scripts narratifs existants mais non affiché en bloc 2A/2B. |
+
 ### Session 19 mai 2026 — Bloc 2B : coef moyenne pondérée 0.25 → 0.3
 
 | Fix | Description |
