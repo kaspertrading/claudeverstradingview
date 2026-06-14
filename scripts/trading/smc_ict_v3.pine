@@ -1,0 +1,272 @@
+//@version=5
+indicator("SMC ICT v3 — Full", overlay=true, max_labels_count=500, max_boxes_count=500, max_lines_count=500)
+
+// ═══════════════════════════════════════
+//   INPUTS
+// ═══════════════════════════════════════
+grp1 = "Structure"
+grp2 = "Zones"
+grp3 = "Liquidite"
+grp4 = "Signaux"
+
+i_lkb     = input.int(10,    "Lookback",         group=grp1, minval=3)
+i_extend  = input.int(25,    "Extension zones",  group=grp1, minval=5)
+i_mss     = input.bool(true, "BOS / CHoCH",      group=grp1)
+i_of      = input.bool(true, "Order Flow (OF)",  group=grp1)
+i_ob      = input.bool(true, "Order Blocks",      group=grp2)
+i_dz      = input.bool(true, "Demand / Supply",   group=grp2)
+i_fvg     = input.bool(true, "FVG",               group=grp2)
+i_eob     = input.bool(true, "Extreme OB",        group=grp2)
+i_bsl     = input.bool(true, "BSL / SSL",         group=grp3)
+i_eq      = input.bool(true, "Equal Hi/Lo",       group=grp3)
+i_pb      = input.bool(true, "Pullback",          group=grp4)
+i_brk     = input.bool(true, "Breakout",          group=grp4)
+i_sw      = input.bool(true, "Sideways",          group=grp4)
+i_rr      = input.float(2.0, "R:R cible",         group=grp4, step=0.5)
+
+// ═══════════════════════════════════════
+//   COULEURS
+// ═══════════════════════════════════════
+c_bull   = color.teal
+c_bear   = color.red
+c_bos    = color.blue
+c_choch  = color.orange
+c_of_up  = color.new(color.teal, 0)
+c_of_dn  = color.new(color.red,  0)
+c_dz     = color.new(color.teal, 80)
+c_sz     = color.new(color.red,  80)
+c_fvgb   = color.new(color.teal, 82)
+c_fvgr   = color.new(color.red,  82)
+c_eob    = color.new(color.yellow, 75)
+c_eq     = color.new(color.yellow, 0)
+c_pb     = color.new(color.orange, 0)
+c_brk    = color.new(color.lime,   0)
+c_sw     = color.new(color.gray,   75)
+
+// ═══════════════════════════════════════
+//   PIVOTS
+// ═══════════════════════════════════════
+ph = ta.pivothigh(high, i_lkb, i_lkb)
+pl = ta.pivotlow(low,   i_lkb, i_lkb)
+
+var float last_ph = na
+var float last_pl = na
+var int   ph_bar  = na
+var int   pl_bar  = na
+var bool  bull    = false
+
+if not na(ph)
+    last_ph := ph
+    ph_bar  := bar_index - i_lkb
+
+if not na(pl)
+    last_pl := pl
+    pl_bar  := bar_index - i_lkb
+
+// ═══════════════════════════════════════
+//   BOS / CHoCH
+// ═══════════════════════════════════════
+choch_bull = not na(last_ph) and ta.crossover(close,  last_ph) and not bull
+choch_bear = not na(last_pl) and ta.crossunder(close, last_pl) and bull
+bos_bull   = not na(last_ph) and ta.crossover(close,  last_ph) and bull
+bos_bear   = not na(last_pl) and ta.crossunder(close, last_pl) and not bull
+
+if choch_bull or bos_bull
+    bull := true
+if choch_bear or bos_bear
+    bull := false
+
+if i_mss
+    if choch_bull
+        line.new(ph_bar, last_ph, bar_index, last_ph, color=c_choch, width=2, style=line.style_dashed)
+        label.new(bar_index, last_ph, "CHoCH", color=c_choch, textcolor=color.white, style=label.style_label_down, size=size.small)
+    if choch_bear
+        line.new(pl_bar, last_pl, bar_index, last_pl, color=c_choch, width=2, style=line.style_dashed)
+        label.new(bar_index, last_pl, "CHoCH", color=c_choch, textcolor=color.white, style=label.style_label_up, size=size.small)
+    if bos_bull
+        line.new(ph_bar, last_ph, bar_index, last_ph, color=c_bos, width=1, style=line.style_dashed)
+        label.new(bar_index, last_ph, "BOS", color=c_bos, textcolor=color.white, style=label.style_label_down, size=size.tiny)
+    if bos_bear
+        line.new(pl_bar, last_pl, bar_index, last_pl, color=color.red, width=1, style=line.style_dashed)
+        label.new(bar_index, last_pl, "BOS", color=color.red, textcolor=color.white, style=label.style_label_up, size=size.tiny)
+
+// ═══════════════════════════════════════
+//   ORDER FLOW (OF)
+// ═══════════════════════════════════════
+of_up = close > close[1] and close > open
+of_dn = close < close[1] and close < open
+
+if i_of
+    if choch_bull or bos_bull
+        label.new(bar_index, high + ta.atr(14) * 0.3, "OF ↑", color=c_of_up, textcolor=color.white, style=label.style_label_down, size=size.tiny)
+    if choch_bear or bos_bear
+        label.new(bar_index, low - ta.atr(14) * 0.3, "OF ↓", color=c_of_dn, textcolor=color.white, style=label.style_label_up, size=size.tiny)
+
+// ═══════════════════════════════════════
+//   ORDER BLOCKS
+// ═══════════════════════════════════════
+if i_ob
+    if choch_bull and close[1] < open[1]
+        box.new(bar_index-1, high[1], bar_index + i_extend, low[1], bgcolor=color.new(c_bull, 75), border_color=c_bull, border_width=1)
+        label.new(bar_index-1, math.avg(high[1], low[1]), "+OB", color=c_bull, textcolor=color.white, style=label.style_label_right, size=size.tiny)
+    if choch_bear and close[1] > open[1]
+        box.new(bar_index-1, high[1], bar_index + i_extend, low[1], bgcolor=color.new(c_bear, 75), border_color=c_bear, border_width=1)
+        label.new(bar_index-1, math.avg(high[1], low[1]), "-OB", color=c_bear, textcolor=color.white, style=label.style_label_right, size=size.tiny)
+
+// ═══════════════════════════════════════
+//   DEMAND / SUPPLY ZONES
+// ═══════════════════════════════════════
+if i_dz
+    if not na(pl) and bull
+        box.new(pl_bar, pl + ta.atr(14) * 0.5, pl_bar + i_extend, pl - ta.atr(14) * 0.3, bgcolor=c_dz, border_color=c_bull, border_width=1)
+        label.new(pl_bar, pl, "Demand", color=c_bull, textcolor=color.white, style=label.style_label_up, size=size.tiny)
+    if not na(ph) and not bull
+        box.new(ph_bar, ph + ta.atr(14) * 0.3, ph_bar + i_extend, ph - ta.atr(14) * 0.5, bgcolor=c_sz, border_color=c_bear, border_width=1)
+        label.new(ph_bar, ph, "Supply", color=c_bear, textcolor=color.white, style=label.style_label_down, size=size.tiny)
+
+// ═══════════════════════════════════════
+//   EXTREME OB
+// ═══════════════════════════════════════
+ext_bull = not na(pl) and (pl == ta.lowest(low, 50))
+ext_bear = not na(ph) and (ph == ta.highest(high, 50))
+
+if i_eob
+    if ext_bull
+        box.new(pl_bar - 1, high[i_lkb], pl_bar + i_extend * 2, low[i_lkb], bgcolor=c_eob, border_color=color.yellow, border_width=1)
+        label.new(pl_bar, low[i_lkb], "Extreme OB", color=color.yellow, textcolor=color.black, style=label.style_label_up, size=size.tiny)
+    if ext_bear
+        box.new(ph_bar - 1, high[i_lkb], ph_bar + i_extend * 2, low[i_lkb], bgcolor=c_eob, border_color=color.yellow, border_width=1)
+        label.new(ph_bar, high[i_lkb], "Extreme OB", color=color.yellow, textcolor=color.black, style=label.style_label_down, size=size.tiny)
+
+// ═══════════════════════════════════════
+//   FVG — FAIR VALUE GAP
+// ═══════════════════════════════════════
+fvg_bull = low > high[2] and close[1] > high[2]
+fvg_bear = high < low[2] and close[1] < low[2]
+
+if i_fvg
+    if fvg_bull
+        box.new(bar_index-2, low, bar_index, high[2], bgcolor=c_fvgb, border_color=c_bull, border_width=1)
+        label.new(bar_index-1, math.avg(low, high[2]), "FVG", color=c_bull, textcolor=color.white, style=label.style_label_right, size=size.tiny)
+    if fvg_bear
+        box.new(bar_index-2, high, bar_index, low[2], bgcolor=c_fvgr, border_color=c_bear, border_width=1)
+        label.new(bar_index-1, math.avg(high, low[2]), "FVG", color=c_bear, textcolor=color.white, style=label.style_label_right, size=size.tiny)
+
+// ═══════════════════════════════════════
+//   BSL / SSL
+// ═══════════════════════════════════════
+bsl_lvl = ta.highest(high, 20)
+ssl_lvl = ta.lowest(low,   20)
+
+if i_bsl
+    if high == bsl_lvl
+        line.new(bar_index, high, bar_index + 15, high, color=c_bull, style=line.style_dotted, width=1)
+        label.new(bar_index, high, "BSL", color=c_bull, textcolor=color.white, style=label.style_label_left, size=size.tiny)
+    if low == ssl_lvl
+        line.new(bar_index, low, bar_index + 15, low, color=c_bear, style=line.style_dotted, width=1)
+        label.new(bar_index, low, "SSL", color=c_bear, textcolor=color.white, style=label.style_label_left, size=size.tiny)
+
+// ═══════════════════════════════════════
+//   EQUAL HIGHS / LOWS (Liquidity)
+// ═══════════════════════════════════════
+eq_tol  = ta.atr(14) * 0.15
+eq_high = math.abs(high - high[1]) < eq_tol and math.abs(high - high[2]) < eq_tol
+eq_low  = math.abs(low  - low[1])  < eq_tol and math.abs(low  - low[2])  < eq_tol
+
+if i_eq
+    if eq_high
+        line.new(bar_index-2, high, bar_index + 10, high, color=c_eq, width=1, style=line.style_dotted)
+        label.new(bar_index, high, "EQH", color=color.yellow, textcolor=color.black, style=label.style_label_left, size=size.tiny)
+    if eq_low
+        line.new(bar_index-2, low, bar_index + 10, low, color=c_eq, width=1, style=line.style_dotted)
+        label.new(bar_index, low, "EQL", color=color.yellow, textcolor=color.black, style=label.style_label_left, size=size.tiny)
+
+// ═══════════════════════════════════════
+//   PULLBACK
+// ═══════════════════════════════════════
+atr14   = ta.atr(14)
+pb_bull = bull and close < close[1] and close[1] < close[2] and close > low[1]
+pb_bear = not bull and close > close[1] and close[1] > close[2] and close < high[1]
+
+if i_pb
+    if pb_bull
+        label.new(bar_index, low - atr14 * 0.5, "Pullback", color=c_pb, textcolor=color.white, style=label.style_label_up, size=size.tiny)
+    if pb_bear
+        label.new(bar_index, high + atr14 * 0.5, "Pullback", color=c_pb, textcolor=color.white, style=label.style_label_down, size=size.tiny)
+
+// ═══════════════════════════════════════
+//   SIDEWAYS / BREAKOUT
+// ═══════════════════════════════════════
+rng_hi  = ta.highest(high, 20)
+rng_lo  = ta.lowest(low,   20)
+rng_pct = (rng_hi - rng_lo) / close * 100
+sideways  = rng_pct < 1.0
+breakout  = ta.crossover(close, rng_hi[1]) or ta.crossunder(close, rng_lo[1])
+
+if i_sw and sideways and barstate.islast
+    box.new(bar_index - 20, rng_hi, bar_index, rng_lo, bgcolor=c_sw, border_color=color.gray, border_width=1)
+    label.new(bar_index - 10, math.avg(rng_hi, rng_lo), "Sideways", color=color.gray, textcolor=color.white, style=label.style_label_center, size=size.tiny)
+
+if i_brk and breakout
+    brk_bull = ta.crossover(close, rng_hi[1])
+    label.new(bar_index, brk_bull ? high + atr14 : low - atr14, "Breakout", color=brk_bull ? c_brk : c_bear, textcolor=color.white, style=brk_bull ? label.style_label_down : label.style_label_up, size=size.small)
+
+// ═══════════════════════════════════════
+//   SIGNAUX BUY / SELL + RR
+// ═══════════════════════════════════════
+buy_sig  = choch_bull
+sell_sig = choch_bear
+
+sl_buy   = close - atr14 * 1.5
+tp_buy   = close + atr14 * 1.5 * i_rr
+sl_sell  = close + atr14 * 1.5
+tp_sell  = close - atr14 * 1.5 * i_rr
+
+if buy_sig
+    rr_txt = "ACHAT 1:" + str.tostring(i_rr, "#") + " RR\nEntry: " + str.tostring(close, "#.##") + "\nSL: " + str.tostring(sl_buy, "#.##") + "\nTP: " + str.tostring(tp_buy, "#.##")
+    label.new(bar_index, low - atr14, rr_txt, color=color.teal, textcolor=color.white, style=label.style_label_up, size=size.normal)
+
+if sell_sig
+    rr_txt = "VENTE 1:" + str.tostring(i_rr, "#") + " RR\nEntry: " + str.tostring(close, "#.##") + "\nSL: " + str.tostring(sl_sell, "#.##") + "\nTP: " + str.tostring(tp_sell, "#.##")
+    label.new(bar_index, high + atr14, rr_txt, color=color.red, textcolor=color.white, style=label.style_label_down, size=size.normal)
+
+plotshape(buy_sig,  "BUY",  shape.triangleup,   location.belowbar, color.teal, size=size.small)
+plotshape(sell_sig, "SELL", shape.triangledown,  location.abovebar, color.red,  size=size.small)
+
+// ═══════════════════════════════════════
+//   TABLEAU DE BORD
+// ═══════════════════════════════════════
+if barstate.islast
+    rsi_v   = ta.rsi(close, 14)
+    vol_ma  = ta.sma(volume, 20)
+    bias    = bull ? "HAUSSIER" : "BAISSIER"
+    rsi_txt = rsi_v > 70 ? "SURACHAT" : rsi_v < 30 ? "SURVENTE" : str.tostring(math.round(rsi_v))
+    vol_txt = volume > vol_ma * 1.2 ? "FORT" : volume < vol_ma * 0.8 ? "FAIBLE" : "NORMAL"
+    zone    = sideways ? "SIDEWAYS" : bull ? "TENDANCE UP" : "TENDANCE DN"
+
+    t = table.new(position.top_right, 2, 7, bgcolor=color.navy, border_width=1, border_color=color.gray)
+    table.cell(t, 0, 0, "SMC ICT v3",   text_color=color.yellow, text_size=size.small)
+    table.cell(t, 1, 0, syminfo.ticker, text_color=color.yellow, text_size=size.small)
+    table.cell(t, 0, 1, "Biais",        text_color=color.white,  text_size=size.small)
+    table.cell(t, 1, 1, bias,           text_color=bull ? color.teal : color.red, text_size=size.small)
+    table.cell(t, 0, 2, "RSI",          text_color=color.white,  text_size=size.small)
+    table.cell(t, 1, 2, rsi_txt,        text_color=rsi_v > 70 ? color.red : rsi_v < 30 ? color.teal : color.white, text_size=size.small)
+    table.cell(t, 0, 3, "Volume",       text_color=color.white,  text_size=size.small)
+    table.cell(t, 1, 3, vol_txt,        text_color=volume > vol_ma * 1.2 ? color.lime : color.white, text_size=size.small)
+    table.cell(t, 0, 4, "Zone",         text_color=color.white,  text_size=size.small)
+    table.cell(t, 1, 4, zone,           text_color=sideways ? color.gray : bull ? color.teal : color.red, text_size=size.small)
+    table.cell(t, 0, 5, bull ? "SL Buy" : "SL Sell", text_color=color.white, text_size=size.small)
+    table.cell(t, 1, 5, str.tostring(bull ? sl_buy : sl_sell, "#.##"), text_color=color.red,  text_size=size.small)
+    table.cell(t, 0, 6, bull ? "TP Buy" : "TP Sell", text_color=color.white, text_size=size.small)
+    table.cell(t, 1, 6, str.tostring(bull ? tp_buy : tp_sell, "#.##"), text_color=color.lime, text_size=size.small)
+
+// ═══════════════════════════════════════
+//   ALERTES
+// ═══════════════════════════════════════
+alertcondition(buy_sig,   "ACHAT CHoCH",  "Signal ACHAT CHoCH detecte")
+alertcondition(sell_sig,  "VENTE CHoCH",  "Signal VENTE CHoCH detecte")
+alertcondition(bos_bull,  "BOS UP",       "Break of Structure haussier")
+alertcondition(bos_bear,  "BOS DOWN",     "Break of Structure baissier")
+alertcondition(breakout,  "BREAKOUT",     "Breakout detecte")
+alertcondition(fvg_bull,  "FVG BULL",     "Fair Value Gap haussier")
+alertcondition(fvg_bear,  "FVG BEAR",     "Fair Value Gap baissier")

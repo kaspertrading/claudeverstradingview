@@ -1,0 +1,158 @@
+//@version=5
+indicator("KasperSignals v2 - SMC + EMA + RSI", overlay=true, max_labels_count=500, max_boxes_count=200)
+
+// ═══════════════════════════════════════════════
+//   PARAMETRES
+// ═══════════════════════════════════════════════
+grp1 = "EMA / Tendance"
+grp2 = "RSI"
+grp3 = "Risque"
+grp4 = "Affichage"
+
+ema_fast  = input.int(20,  "EMA Rapide",   group=grp1)
+ema_slow  = input.int(50,  "EMA Lente",    group=grp1)
+ema_trend = input.int(200, "EMA Tendance", group=grp1)
+
+rsi_len   = input.int(14, "RSI Période",  group=grp2)
+rsi_ob    = input.int(70, "RSI Surachat", group=grp2)
+rsi_os    = input.int(30, "RSI Survente", group=grp2)
+
+rr_ratio  = input.float(2.0, "R:R minimum", group=grp3, step=0.5)
+atr_sl    = input.float(1.5, "ATR × SL",    group=grp3, step=0.25)
+
+show_ema  = input.bool(true,  "Afficher EMAs",      group=grp4)
+show_bg   = input.bool(true,  "Fond tendance",       group=grp4)
+show_sl   = input.bool(true,  "Afficher SL/TP",      group=grp4)
+show_info = input.bool(true,  "Tableau de bord",     group=grp4)
+
+// ═══════════════════════════════════════════════
+//   CALCULS
+// ═══════════════════════════════════════════════
+ema20  = ta.ema(close, ema_fast)
+ema50  = ta.ema(close, ema_slow)
+ema200 = ta.ema(close, ema_trend)
+rsi    = ta.rsi(close, rsi_len)
+atr    = ta.atr(14)
+vol    = volume
+vol_ma = ta.sma(volume, 20)
+
+// Tendance globale
+trend_bull = close > ema200 and ema20 > ema50
+trend_bear = close < ema200 and ema20 < ema50
+
+// ═══════════════════════════════════════════════
+//   SIGNAUX BUY / SELL
+// ═══════════════════════════════════════════════
+// BUY : croisement haussier EMA + RSI pas suracheté + tendance haussière + volume fort
+buySignal = ta.crossover(ema20, ema50)
+          and rsi < rsi_ob
+          and close > ema200
+          and vol > vol_ma * 0.8
+
+// SELL : croisement baissier EMA + RSI pas survendu + tendance baissière + volume fort
+sellSignal = ta.crossunder(ema20, ema50)
+           and rsi > rsi_os
+           and close < ema200
+           and vol > vol_ma * 0.8
+
+// Signal fort (confluences multiples)
+strongBuy  = buySignal  and rsi < 50 and vol > vol_ma * 1.2
+strongSell = sellSignal and rsi > 50 and vol > vol_ma * 1.2
+
+// ═══════════════════════════════════════════════
+//   SL / TP DYNAMIQUES
+// ═══════════════════════════════════════════════
+var float entry = na
+var float sl    = na
+var float tp1   = na
+var float tp2   = na
+var bool  inBuy = false
+
+if buySignal and not inBuy
+    entry  := close
+    sl     := close - atr * atr_sl
+    tp1    := close + atr * atr_sl * rr_ratio
+    tp2    := close + atr * atr_sl * rr_ratio * 1.5
+    inBuy  := true
+
+if sellSignal and inBuy
+    inBuy := false
+    sl    := na
+    tp1   := na
+    tp2   := na
+
+// ═══════════════════════════════════════════════
+//   AFFICHAGE EMAs
+// ═══════════════════════════════════════════════
+plot(show_ema ? ema20  : na, "EMA 20",  color=color.new(#26A69A, 0), linewidth=2)
+plot(show_ema ? ema50  : na, "EMA 50",  color=color.new(#EF5350, 0), linewidth=2)
+plot(show_ema ? ema200 : na, "EMA 200", color=color.new(#FFD700, 30), linewidth=1, style=plot.style_line)
+
+// Fond tendance
+bg_col = show_bg and trend_bull ? color.new(#26A69A, 94) : show_bg and trend_bear ? color.new(#EF5350, 94) : na
+bgcolor(bg_col, title="Fond tendance")
+
+// ═══════════════════════════════════════════════
+//   LABELS BUY / SELL
+// ═══════════════════════════════════════════════
+if buySignal
+    _size = strongBuy ? size.normal : size.small
+    _txt  = (strongBuy ? "★ ACHAT FORT" : "▲ ACHAT") +
+            "\nPrix : " + str.tostring(close, "#.##") +
+            "\nSL : "   + str.tostring(close - atr * atr_sl, "#.##") +
+            "\nTP : "   + str.tostring(close + atr * atr_sl * rr_ratio, "#.##")
+    label.new(bar_index, low - atr * 0.5, _txt,
+      color=strongBuy ? #00C853 : #26A69A,
+      textcolor=color.white,
+      style=label.style_label_up,
+      size=_size)
+
+if sellSignal
+    _size = strongSell ? size.normal : size.small
+    _txt  = (strongSell ? "★ VENTE FORTE" : "▼ VENTE") +
+            "\nPrix : " + str.tostring(close, "#.##") +
+            "\nSL : "   + str.tostring(close + atr * atr_sl, "#.##") +
+            "\nTP : "   + str.tostring(close - atr * atr_sl * rr_ratio, "#.##")
+    label.new(bar_index, high + atr * 0.5, _txt,
+      color=strongSell ? #D50000 : #EF5350,
+      textcolor=color.white,
+      style=label.style_label_down,
+      size=_size)
+
+// ═══════════════════════════════════════════════
+//   LIGNES SL / TP
+// ═══════════════════════════════════════════════
+plot(show_sl ? sl  : na, "Stop Loss",    color=color.new(#F44336, 20), linewidth=1, style=plot.style_circles)
+plot(show_sl ? tp1 : na, "Take Profit 1",color=color.new(#66BB6A, 20), linewidth=1, style=plot.style_circles)
+plot(show_sl ? tp2 : na, "Take Profit 2",color=color.new(#00E676, 20), linewidth=1, style=plot.style_circles)
+
+// ═══════════════════════════════════════════════
+//   TABLEAU DE BORD (coin haut droite)
+// ═══════════════════════════════════════════════
+if show_info and barstate.islast
+    bias = trend_bull ? "HAUSSIER 🟢" : trend_bear ? "BAISSIER 🔴" : "NEUTRE ⚪"
+    rsi_txt = rsi > rsi_ob ? "SURACHAT ⚠️" : rsi < rsi_os ? "SURVENTE ⚠️" : str.tostring(math.round(rsi))
+    vol_txt = vol > vol_ma * 1.2 ? "FORT ✅" : vol < vol_ma * 0.8 ? "FAIBLE ⚠️" : "NORMAL"
+
+    t = table.new(position.top_right, 2, 6, bgcolor=color.new(#1E1E2E, 10), border_width=1, border_color=#444)
+    table.cell(t, 0, 0, "KASPER SIGNALS",  text_color=#FFD700, bgcolor=#1E1E2E, text_size=size.small)
+    table.cell(t, 1, 0, syminfo.ticker,     text_color=#FFD700, bgcolor=#1E1E2E, text_size=size.small)
+    table.cell(t, 0, 1, "Tendance",         text_color=color.white, text_size=size.small)
+    table.cell(t, 1, 1, bias,               text_color=color.white, text_size=size.small)
+    table.cell(t, 0, 2, "RSI",              text_color=color.white, text_size=size.small)
+    table.cell(t, 1, 2, rsi_txt,            text_color=color.white, text_size=size.small)
+    table.cell(t, 0, 3, "Volume",           text_color=color.white, text_size=size.small)
+    table.cell(t, 1, 3, vol_txt,            text_color=color.white, text_size=size.small)
+    table.cell(t, 0, 4, "Prix",             text_color=color.white, text_size=size.small)
+    table.cell(t, 1, 4, str.tostring(close, "#.##"), text_color=#26A69A, text_size=size.small)
+    table.cell(t, 0, 5, "EMA 20/50",        text_color=color.white, text_size=size.small)
+    table.cell(t, 1, 5, ema20 > ema50 ? "Croisement ↑" : "Croisement ↓",
+               text_color=ema20 > ema50 ? #26A69A : #EF5350, text_size=size.small)
+
+// ═══════════════════════════════════════════════
+//   ALERTES
+// ═══════════════════════════════════════════════
+alertcondition(buySignal,   "ACHAT",       "ACHAT detecte - verifiez le graphique")
+alertcondition(sellSignal,  "VENTE",       "VENTE detectee - verifiez le graphique")
+alertcondition(strongBuy,   "ACHAT FORT",  "SIGNAL FORT ACHAT - bonne configuration R:R")
+alertcondition(strongSell,  "VENTE FORTE", "SIGNAL FORT VENTE - bonne configuration R:R")

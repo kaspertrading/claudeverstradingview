@@ -1,0 +1,110 @@
+﻿//@version=5
+indicator("SMC - Smart Money Concepts", overlay=true, max_labels_count=500, max_boxes_count=500, max_lines_count=500)
+
+// ─── PARAMETRES ───────────────────────────────────────────────
+show_bos    = input.bool(true, "Afficher BOS")
+show_choch  = input.bool(true, "Afficher CHoCH")
+show_ob     = input.bool(true, "Afficher Order Blocks")
+show_fvg    = input.bool(true, "Afficher FVG")
+ob_extend   = input.int(20,   "Extension OB (bougies)")
+lookback    = input.int(10,   "Lookback Structure")
+
+// ─── COULEURS ─────────────────────────────────────────────────
+bull_col  = color.new(color.blue,  70)
+bear_col  = color.new(color.purple,70)
+bos_col   = color.new(color.blue,  0)
+choch_col = color.new(color.orange,0)
+fvg_bull  = color.new(color.green, 80)
+fvg_bear  = color.new(color.red,   80)
+
+// ─── STRUCTURE DE MARCHE ──────────────────────────────────────
+ph = ta.pivothigh(high, lookback, lookback)
+pl = ta.pivotlow(low,   lookback, lookback)
+
+var float last_ph = na
+var float last_pl = na
+var float prev_ph = na
+var float prev_pl = na
+
+if not na(ph)
+    prev_ph := last_ph
+    last_ph := ph
+
+if not na(pl)
+    prev_pl := last_pl
+    last_pl := pl
+
+// ─── BOS (Break of Structure) ─────────────────────────────────
+bos_bull = not na(last_ph) and ta.crossover(close, last_ph)
+bos_bear = not na(last_pl) and ta.crossunder(close, last_pl)
+
+if show_bos and bos_bull
+    line.new(bar_index - 1, last_ph, bar_index, last_ph,
+      color=bos_col, width=2, style=line.style_dashed)
+    label.new(bar_index, last_ph, "BOS",
+      color=bos_col, textcolor=color.white,
+      style=label.style_label_down, size=size.small)
+
+if show_bos and bos_bear
+    line.new(bar_index - 1, last_pl, bar_index, last_pl,
+      color=color.red, width=2, style=line.style_dashed)
+    label.new(bar_index, last_pl, "BOS",
+      color=color.red, textcolor=color.white,
+      style=label.style_label_up, size=size.small)
+
+// ─── CHoCH (Change of Character) ──────────────────────────────
+var bool was_bullish = false
+
+choch_bear = was_bullish  and bos_bear
+choch_bull = not was_bullish and bos_bull
+
+if bos_bull
+    was_bullish := true
+if bos_bear
+    was_bullish := false
+
+if show_choch and choch_bear
+    label.new(bar_index, last_pl, "CHoCH",
+      color=choch_col, textcolor=color.white,
+      style=label.style_label_up, size=size.small)
+
+if show_choch and choch_bull
+    label.new(bar_index, last_ph, "CHoCH",
+      color=choch_col, textcolor=color.white,
+      style=label.style_label_down, size=size.small)
+
+// ─── ORDER BLOCKS ─────────────────────────────────────────────
+bull_ob = bos_bull and close[1] < open[1]
+bear_ob = bos_bear and close[1] > open[1]
+
+if show_ob and bull_ob
+    box.new(bar_index - 1, high[1], bar_index + ob_extend, low[1],
+      bgcolor=bull_col, border_color=color.blue, border_width=1)
+
+if show_ob and bear_ob
+    box.new(bar_index - 1, high[1], bar_index + ob_extend, low[1],
+      bgcolor=bear_col, border_color=color.purple, border_width=1)
+
+// ─── FVG (Fair Value Gap) ──────────────────────────────────────
+fvg_bull_cond = show_fvg and low[0] > high[2]
+fvg_bear_cond = show_fvg and high[0] < low[2]
+
+if fvg_bull_cond
+    box.new(bar_index - 2, low[0], bar_index, high[2],
+      bgcolor=fvg_bull, border_color=color.new(color.green, 50))
+
+if fvg_bear_cond
+    box.new(bar_index - 2, high[0], bar_index, low[2],
+      bgcolor=fvg_bear, border_color=color.new(color.red, 50))
+
+// ─── SIGNAL TRADE ─────────────────────────────────────────────
+buy_signal  = choch_bull or bos_bull
+sell_signal = choch_bear or bos_bear
+
+plotshape(buy_signal,  "BUY",  shape.triangleup,   location.belowbar, color.green, size=size.normal)
+plotshape(sell_signal, "SELL", shape.triangledown,  location.abovebar, color.red,   size=size.normal)
+
+if buy_signal
+    alert("SMC BUY - " + syminfo.ticker + " BOS/CHoCH haussier @ " + str.tostring(close, "#.##"), alert.freq_once_per_bar)
+if sell_signal
+    alert("SMC SELL - " + syminfo.ticker + " BOS/CHoCH baissier @ " + str.tostring(close, "#.##"), alert.freq_once_per_bar)

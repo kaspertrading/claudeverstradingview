@@ -1,0 +1,85 @@
+//@version=5
+indicator("KasperSignals v3", overlay=true, max_labels_count=500)
+
+// Inputs
+ema_fast = input.int(20, "EMA Rapide")
+ema_slow = input.int(50, "EMA Lente")
+rsi_len  = input.int(14, "RSI")
+
+// Calculs
+ema20  = ta.ema(close, ema_fast)
+ema50  = ta.ema(close, ema_slow)
+ema200 = ta.ema(close, 200)
+rsi    = ta.rsi(close, rsi_len)
+atr    = ta.atr(14)
+vol_ma = ta.sma(volume, 20)
+
+// Tendance
+bull = close > ema200 and ema20 > ema50
+bear = close < ema200 and ema20 < ema50
+
+// Signaux
+buy  = ta.crossover(ema20, ema50)  and rsi < 70 and close > ema200 and volume > vol_ma * 0.8
+sell = ta.crossunder(ema20, ema50) and rsi > 30 and close < ema200 and volume > vol_ma * 0.8
+
+// Fond
+bgcolor(bull ? color.new(color.teal, 90) : na)
+bgcolor(bear ? color.new(color.red,  90) : na)
+
+// EMAs
+plot(ema20,  "EMA 20",  color=color.teal,   linewidth=2)
+plot(ema50,  "EMA 50",  color=color.red,    linewidth=2)
+plot(ema200, "EMA 200", color=color.yellow, linewidth=1)
+
+// SL / TP
+var float sl  = na
+var float tp1 = na
+var float tp2 = na
+
+if buy
+    sl  := close - atr * 1.5
+    tp1 := close + atr * 3.0
+    tp2 := close + atr * 4.5
+
+if sell
+    sl  := na
+    tp1 := na
+    tp2 := na
+
+plot(sl,  "Stop Loss",     color=color.red,   style=plot.style_circles, linewidth=1)
+plot(tp1, "Take Profit 1", color=color.lime,  style=plot.style_circles, linewidth=1)
+plot(tp2, "Take Profit 2", color=color.green, style=plot.style_circles, linewidth=1)
+
+// Labels
+if buy
+    sl_price  = close - atr * 1.5
+    tp_price  = close + atr * 3.0
+    txt = "ACHAT\nPrix: " + str.tostring(close, "#.##") + "\nSL: " + str.tostring(sl_price, "#.##") + "\nTP: " + str.tostring(tp_price, "#.##")
+    label.new(bar_index, low - atr, txt, color=color.teal, textcolor=color.white, style=label.style_label_up, size=size.normal)
+
+if sell
+    sl_price = close + atr * 1.5
+    tp_price = close - atr * 3.0
+    txt = "VENTE\nPrix: " + str.tostring(close, "#.##") + "\nSL: " + str.tostring(sl_price, "#.##") + "\nTP: " + str.tostring(tp_price, "#.##")
+    label.new(bar_index, high + atr, txt, color=color.red, textcolor=color.white, style=label.style_label_down, size=size.normal)
+
+// Tableau
+if barstate.islast
+    bias    = bull ? "HAUSSIER" : bear ? "BAISSIER" : "NEUTRE"
+    rsi_txt = rsi > 70 ? "SURACHAT" : rsi < 30 ? "SURVENTE" : str.tostring(math.round(rsi))
+    vol_txt = volume > vol_ma * 1.2 ? "FORT" : volume < vol_ma * 0.8 ? "FAIBLE" : "NORMAL"
+    t = table.new(position.top_right, 2, 5, bgcolor=color.navy, border_width=1, border_color=color.gray)
+    table.cell(t, 0, 0, "KASPER v3",  text_color=color.yellow, text_size=size.small)
+    table.cell(t, 1, 0, syminfo.ticker, text_color=color.yellow, text_size=size.small)
+    table.cell(t, 0, 1, "Tendance",   text_color=color.white, text_size=size.small)
+    table.cell(t, 1, 1, bias,         text_color=bull ? color.teal : bear ? color.red : color.white, text_size=size.small)
+    table.cell(t, 0, 2, "RSI",        text_color=color.white, text_size=size.small)
+    table.cell(t, 1, 2, rsi_txt,      text_color=color.white, text_size=size.small)
+    table.cell(t, 0, 3, "Volume",     text_color=color.white, text_size=size.small)
+    table.cell(t, 1, 3, vol_txt,      text_color=color.white, text_size=size.small)
+    table.cell(t, 0, 4, "Prix",       text_color=color.white, text_size=size.small)
+    table.cell(t, 1, 4, str.tostring(close, "#.##"), text_color=color.teal, text_size=size.small)
+
+// Alertes
+alertcondition(buy,  "ACHAT", "Signal ACHAT detecte")
+alertcondition(sell, "VENTE", "Signal VENTE detecte")

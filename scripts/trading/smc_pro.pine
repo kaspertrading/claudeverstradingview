@@ -1,0 +1,123 @@
+﻿//@version=5
+indicator("SMC Pro - Smart Money", overlay=true, max_labels_count=500, max_boxes_count=500, max_lines_count=500)
+
+// ─── INPUTS ───────────────────────────────────────────────────
+i_ob_show    = input.bool(true,  "Order Blocks",        group="Structure")
+i_bos_show   = input.bool(true,  "BOS / CHoCH",         group="Structure")
+i_liq_show   = input.bool(false, "Liquidite $$",        group="Liquidite")
+i_fvg_show   = input.bool(true,  "Fair Value Gap",      group="FVG")
+i_pd_show    = input.bool(false, "Zone Premium/Discount",group="Zones")
+i_lookback   = input.int(20,     "Lookback",            group="Structure", minval=5)
+i_ob_extend  = input.int(20,     "Extension OB",        group="Structure")
+i_liq_eq     = input.float(0.03, "Sensibilite $$ (%)",  group="Liquidite", step=0.01)
+
+// ─── COULEURS ─────────────────────────────────────────────────
+c_bull_ob   = color.new(#2962FF, 75)
+c_bear_ob   = color.new(#9C27B0, 75)
+c_bos       = color.new(#2962FF, 0)
+c_choch     = color.new(#FF6D00, 0)
+c_liq       = color.new(#F44336, 0)
+c_fvg_bull  = color.new(#26A69A, 85)
+c_fvg_bear  = color.new(#EF5350, 85)
+c_premium   = color.new(#EF5350, 93)
+c_discount  = color.new(#26A69A, 93)
+
+// ─── STRUCTURE ────────────────────────────────────────────────
+ph = ta.pivothigh(high, i_lookback, i_lookback)
+pl = ta.pivotlow(low,   i_lookback, i_lookback)
+
+var float last_ph  = na
+var float last_pl  = na
+var bool  bullish  = false
+var int   ph_bar   = na
+var int   pl_bar   = na
+
+// ─── BOS / CHoCH ──────────────────────────────────────────────
+if not na(ph)
+    last_ph := ph
+    ph_bar  := bar_index - i_lookback
+
+if not na(pl)
+    last_pl := pl
+    pl_bar  := bar_index - i_lookback
+
+bos_bull  = not na(last_ph) and ta.crossover(close,  last_ph) and not bullish
+bos_bear  = not na(last_pl) and ta.crossunder(close, last_pl) and bullish
+choch_bull = bos_bull and not bullish
+choch_bear = bos_bear and bullish
+
+if bos_bull
+    bullish := true
+if bos_bear
+    bullish := false
+
+if i_bos_show
+    if bos_bull
+        ln = line.new(ph_bar, last_ph, bar_index, last_ph, color=c_bos, width=1, style=line.style_dashed)
+        lbl = choch_bull ? "CHoCH" : "BOS"
+        col = choch_bull ? c_choch : c_bos
+        label.new(bar_index, last_ph, lbl, color=col, textcolor=color.white, style=label.style_label_down, size=size.small)
+    if bos_bear
+        ln = line.new(pl_bar, last_pl, bar_index, last_pl, color=color.red, width=1, style=line.style_dashed)
+        lbl = choch_bear ? "CHoCH" : "BOS"
+        col = choch_bear ? c_choch : color.red
+        label.new(bar_index, last_pl, lbl, color=col, textcolor=color.white, style=label.style_label_up, size=size.small)
+
+// ─── ORDER BLOCKS ─────────────────────────────────────────────
+if i_ob_show
+    if bos_bull and close[1] < open[1]
+        box.new(bar_index-1, high[1], bar_index+i_ob_extend, low[1],
+          bgcolor=c_bull_ob, border_color=color.new(#2962FF,30), border_width=1)
+        label.new(bar_index-1, math.avg(high[1],low[1]), "OB",
+          color=color.new(#2962FF,30), textcolor=color.white, style=label.style_label_right, size=size.tiny)
+
+    if bos_bear and close[1] > open[1]
+        box.new(bar_index-1, high[1], bar_index+i_ob_extend, low[1],
+          bgcolor=c_bear_ob, border_color=color.new(#9C27B0,30), border_width=1)
+        label.new(bar_index-1, math.avg(high[1],low[1]), "OB",
+          color=color.new(#9C27B0,30), textcolor=color.white, style=label.style_label_right, size=size.tiny)
+
+// ─── LIQUIDITE $$ ─────────────────────────────────────────────
+eq_high = math.abs(high - high[1]) / high * 100 < i_liq_eq
+eq_low  = math.abs(low  - low[1])  / low  * 100 < i_liq_eq
+
+if i_liq_show
+    if eq_high
+        line.new(bar_index-1, high, bar_index+15, high,
+          color=c_liq, width=1, style=line.style_dotted)
+        label.new(bar_index, high, "$$",
+          color=c_liq, textcolor=color.white, style=label.style_label_left, size=size.tiny)
+    if eq_low
+        line.new(bar_index-1, low, bar_index+15, low,
+          color=c_liq, width=1, style=line.style_dotted)
+        label.new(bar_index, low, "$$",
+          color=c_liq, textcolor=color.white, style=label.style_label_left, size=size.tiny)
+
+// ─── FVG ──────────────────────────────────────────────────────
+fvg_bull_c = low > high[2] and close[1] > high[2]
+fvg_bear_c = high < low[2] and close[1] < low[2]
+
+if i_fvg_show
+    if fvg_bull_c
+        box.new(bar_index-2, low, bar_index, high[2],
+          bgcolor=c_fvg_bull, border_color=color.new(#26A69A,50), border_width=1)
+    if fvg_bear_c
+        box.new(bar_index-2, high, bar_index, low[2],
+          bgcolor=c_fvg_bear, border_color=color.new(#EF5350,50), border_width=1)
+
+// ─── ZONE PREMIUM / DISCOUNT ──────────────────────────────────
+swing_high = ta.highest(high, 50)
+swing_low  = ta.lowest(low,   50)
+midpoint   = math.avg(swing_high, swing_low)
+
+bgcolor(i_pd_show ? (close > midpoint ? c_premium : c_discount) : na, title="Premium/Discount")
+
+// ─── SIGNAUX ──────────────────────────────────────────────────
+plotshape(bos_bull  and bullish,  "BUY",  shape.triangleup,   location.belowbar, color.new(#26A69A,0), size=size.small)
+plotshape(bos_bear  and not bullish, "SELL", shape.triangledown, location.abovebar, color.new(#EF5350,0), size=size.small)
+
+// ─── ALERTES ──────────────────────────────────────────────────
+alertcondition(bos_bull,   "SMC BUY",  "SMC BUY Signal detecte")
+alertcondition(bos_bear,   "SMC SELL", "SMC SELL Signal detecte")
+alertcondition(choch_bull, "CHoCH UP", "CHoCH Haussier detecte")
+alertcondition(choch_bear, "CHoCH DN", "CHoCH Baissier detecte")
