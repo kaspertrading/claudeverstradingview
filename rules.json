@@ -1,5 +1,6 @@
 {
-  "watchlist": ["BTCUSD", "ETHUSD", "SOLUSD"],
+  "broker": "Coinbase",
+  "watchlist": ["COINBASE:BTCUSD", "COINBASE:ETHUSD", "COINBASE:SOLUSD"],
   "default_timeframe": "240",
 
   "bias_criteria": {

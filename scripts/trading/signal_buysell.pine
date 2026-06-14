@@ -1,0 +1,56 @@
+﻿//@version=5
+indicator("KasperSignals - Buy/Sell", overlay=true, max_labels_count=500)
+
+// ─── PARAMETRES ───────────────────────────────────────────────
+ema_fast = input.int(20,  "EMA Rapide")
+ema_slow = input.int(50,  "EMA Lente")
+rsi_len  = input.int(14,  "RSI Période")
+rsi_ob   = input.int(70,  "RSI Surachat")
+rsi_os   = input.int(30,  "RSI Survente")
+
+// ─── CALCULS ──────────────────────────────────────────────────
+ema20 = ta.ema(close, ema_fast)
+ema50 = ta.ema(close, ema_slow)
+rsi   = ta.rsi(close, rsi_len)
+atr   = ta.atr(14)
+
+// ─── SIGNAUX ──────────────────────────────────────────────────
+buySignal  = ta.crossover(ema20, ema50)  and rsi < 60 and close > ema50
+sellSignal = ta.crossunder(ema20, ema50) and rsi > 40 and close < ema50
+
+// ─── AFFICHAGE EMAs ───────────────────────────────────────────
+plot(ema20, "EMA 20", color=color.new(color.green, 0), linewidth=2)
+plot(ema50, "EMA 50", color=color.new(color.red,   0), linewidth=2)
+
+// ─── LABELS BUY / SELL ────────────────────────────────────────
+if buySignal
+    label.new(bar_index, low - atr,
+      text="BUY\n" + str.tostring(close, "#.##"),
+      color=color.green, textcolor=color.white,
+      style=label.style_label_up, size=size.normal)
+    alert("BUY signal " + syminfo.ticker + " @ " + str.tostring(close, "#.##"), alert.freq_once_per_bar)
+
+if sellSignal
+    label.new(bar_index, high + atr,
+      text="SELL\n" + str.tostring(close, "#.##"),
+      color=color.red, textcolor=color.white,
+      style=label.style_label_down, size=size.normal)
+    alert("SELL signal " + syminfo.ticker + " @ " + str.tostring(close, "#.##"), alert.freq_once_per_bar)
+
+// ─── NIVEAUX TP / SL ──────────────────────────────────────────
+var float sl = na
+var float tp = na
+
+if buySignal
+    sl := close - atr * 1.5
+    tp := close + atr * 3.0
+
+if sellSignal
+    sl := close + atr * 1.5
+    tp := close - atr * 3.0
+
+plot(sl, "Stop Loss", color=color.red,   style=plot.style_circles, linewidth=1)
+plot(tp, "Take Profit", color=color.lime, style=plot.style_circles, linewidth=1)
+
+// ─── FOND COULEUR TENDANCE ────────────────────────────────────
+bgcolor(ema20 > ema50 ? color.new(color.green, 92) : color.new(color.red, 92))
