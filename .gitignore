@@ -4,3 +4,7 @@ scripts/current.pine
 temp_*
 *.log
 discovery-log.json
+telegram_config.json
+smc_bot.pid
+__pycache__/
+*.pyc
