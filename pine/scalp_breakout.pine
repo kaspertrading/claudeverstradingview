@@ -1,0 +1,199 @@
+// Scalping Breakout — dedicated short-timeframe version (1-5 min charts)
+// Built for SPEED: short Donchian channel, tight ATR stop, FIXED take-profit
+// (no long trailing/partial management like the 1H swing version — scalping
+// needs a fast, mechanical exit, not a trade that develops over hours).
+// Includes a max-hold-bars rule: if neither SL nor TP is hit within N bars,
+// the trade is force-closed — scalping discipline against "hoping" a stale
+// trade turns around.
+//
+// IMPORTANT — UNLIKE xauusd_1h_breakout_structure.pine, THIS SCRIPT HAS NOT
+// BEEN BACKTESTED. No winrate/profit-factor claim is made for it anywhere.
+// Scalping profitability is extremely sensitive to spread/commission — test
+// it yourself with YOUR broker's real spread and commission before trusting
+// any result, and be aware the win/loss counter below is a simplified
+// same-bar simulation (see caveat in the tracking section).
+//
+//@version=5
+indicator('Scalp Breakout (1-5min)', overlay = true, max_labels_count = 300)
+
+// ---------- Inputs ----------
+channelLen   = input.int(8, 'Donchian Channel Length (bars)', group = 'Entry')
+trendEmaLen  = input.int(20, 'Trend EMA length', group = 'Entry')
+adxLen       = input.int(14, 'ADX Length', group = 'Entry')
+adxMin       = input.float(15.0, 'Minimum ADX (trend strength)', group = 'Entry')
+atrLen       = input.int(14, 'ATR Length', group = 'Entry')
+slAtrMult    = input.float(1.0, 'Stop Loss = ATR x this (tight, for scalping)', group = 'Entry')
+tpRR         = input.float(1.5, 'Take Profit reward:risk (fixed, no trailing)', group = 'Entry')
+maxHoldBars  = input.int(15, 'Max bars to hold before forced exit', minval = 1, group = 'Entry')
+
+// ---------- Core indicators ----------
+priorHigh = ta.highest(high, channelLen)[1]
+priorLow  = ta.lowest(low, channelLen)[1]
+trendEma  = ta.ema(close, trendEmaLen)
+[diplus, diminus, adx] = ta.dmi(adxLen, adxLen)
+atr = ta.atr(atrLen)
+
+isBullTrend = close > trendEma
+isBearTrend = close < trendEma
+trendOk     = adx > adxMin
+
+breakoutUp   = close > priorHigh
+breakoutDown = close < priorLow
+
+longSignal  = trendOk and breakoutUp and isBullTrend
+shortSignal = trendOk and breakoutDown and isBearTrend
+
+// ---------- Simulated trade tracking (fixed SL/TP + max-hold, NOT validated) ----------
+// Caveat: if both SL and TP fall inside the same bar's range, this assumes
+// SL is hit first (conservative). Real fills can differ — this is an
+// approximation for quick visual feedback, not a substitute for a proper
+// backtest with your broker's actual spread/commission.
+var float openEntry = na
+var float openStop = na
+var float openTarget = na
+var string openSide = na
+var int openEntryBar = na
+
+var int dayTrades = 0
+var int dayWins = 0
+var int dayLosses = 0
+var int totalTrades = 0
+var int totalWins = 0
+var int totalLosses = 0
+
+if ta.change(dayofmonth(time)) != 0
+    dayTrades := 0
+    dayWins := 0
+    dayLosses := 0
+
+if not na(openEntry)
+    barsHeld = bar_index - openEntryBar
+    if openSide == 'long'
+        if low <= openStop
+            dayTrades += 1
+            dayLosses += 1
+            totalTrades += 1
+            totalLosses += 1
+            openEntry := na
+        else if high >= openTarget
+            dayTrades += 1
+            dayWins += 1
+            totalTrades += 1
+            totalWins += 1
+            openEntry := na
+        else if barsHeld >= maxHoldBars
+            dayTrades += 1
+            totalTrades += 1
+            if close > openEntry
+                dayWins += 1
+                totalWins += 1
+            else
+                dayLosses += 1
+                totalLosses += 1
+            openEntry := na
+    else if openSide == 'short'
+        if high >= openStop
+            dayTrades += 1
+            dayLosses += 1
+            totalTrades += 1
+            totalLosses += 1
+            openEntry := na
+        else if low <= openTarget
+            dayTrades += 1
+            dayWins += 1
+            totalTrades += 1
+            totalWins += 1
+            openEntry := na
+        else if barsHeld >= maxHoldBars
+            dayTrades += 1
+            totalTrades += 1
+            if close < openEntry
+                dayWins += 1
+                totalWins += 1
+            else
+                dayLosses += 1
+                totalLosses += 1
+            openEntry := na
+
+if na(openEntry) and longSignal
+    openEntry := close
+    openStop := close - atr * slAtrMult
+    openTarget := close + atr * slAtrMult * tpRR
+    openSide := 'long'
+    openEntryBar := bar_index
+else if na(openEntry) and shortSignal
+    openEntry := close
+    openStop := close + atr * slAtrMult
+    openTarget := close - atr * slAtrMult * tpRR
+    openSide := 'short'
+    openEntryBar := bar_index
+
+// ---------- Plots ----------
+plot(priorHigh, 'Channel High (' + str.tostring(channelLen) + '-bar)', color = color.black, linewidth = 2)
+plot(priorLow, 'Channel Low (' + str.tostring(channelLen) + '-bar)', color = color.black, linewidth = 2)
+plot(trendEma, 'Trend EMA', color = color.new(color.blue, 30), linewidth = 1)
+bgcolor(isBullTrend and trendOk ? color.new(color.green, 94) : isBearTrend and trendOk ? color.new(color.red, 94) : na)
+
+plotshape(longSignal and na(openEntry[1]), title = 'Long Signal', style = shape.triangleup, location = location.belowbar, color = color.new(color.green, 0), size = size.small)
+plotshape(shortSignal and na(openEntry[1]), title = 'Short Signal', style = shape.triangledown, location = location.abovebar, color = color.new(color.red, 0), size = size.small)
+
+if longSignal and na(openEntry[1])
+    label.new(bar_index, low, 'LONG scalp\nSL: ' + str.tostring(close - atr * slAtrMult, format.mintick) +
+         '\nTP: ' + str.tostring(close + atr * slAtrMult * tpRR, format.mintick) +
+         '\nMax hold: ' + str.tostring(maxHoldBars) + ' bars',
+         style = label.style_label_up, color = color.new(color.green, 0), textcolor = color.white, size = size.small)
+
+if shortSignal and na(openEntry[1])
+    label.new(bar_index, high, 'SHORT scalp\nSL: ' + str.tostring(close + atr * slAtrMult, format.mintick) +
+         '\nTP: ' + str.tostring(close - atr * slAtrMult * tpRR, format.mintick) +
+         '\nMax hold: ' + str.tostring(maxHoldBars) + ' bars',
+         style = label.style_label_down, color = color.new(color.red, 0), textcolor = color.white, size = size.small)
+
+alertcondition(longSignal, title = 'Long Signal', message = 'Scalp breakout LONG on {{ticker}} {{interval}}')
+alertcondition(shortSignal, title = 'Short Signal', message = 'Scalp breakout SHORT on {{ticker}} {{interval}}')
+
+// ---------- Dashboard ----------
+var table dash = table.new(position.top_right, 2, 12, border_width = 1, bgcolor = color.new(color.black, 60))
+
+if barstate.islast
+    table.cell(dash, 0, 0, 'SCALP DASHBOARD (unvalidated)', text_color = color.white, bgcolor = color.new(color.orange, 10), text_size = size.small)
+    table.cell(dash, 1, 0, syminfo.ticker + ' ' + timeframe.period, text_color = color.white, bgcolor = color.new(color.orange, 10), text_size = size.small)
+
+    trendText = isBullTrend and trendOk ? 'UPTREND' : isBearTrend and trendOk ? 'DOWNTREND' : 'NO TREND'
+    trendColor = isBullTrend and trendOk ? color.green : isBearTrend and trendOk ? color.red : color.gray
+    table.cell(dash, 0, 1, 'Trend', text_color = color.white)
+    table.cell(dash, 1, 1, trendText, text_color = color.white, bgcolor = color.new(trendColor, 30))
+
+    table.cell(dash, 0, 2, 'ADX (min ' + str.tostring(adxMin) + ')', text_color = color.white)
+    table.cell(dash, 1, 2, str.tostring(adx, '#.##') + (adx > adxMin ? ' OK' : ' weak'), text_color = adx > adxMin ? color.green : color.red)
+
+    channelText = close > priorHigh ? 'Above high (breakout up)' : close < priorLow ? 'Below low (breakout down)' : 'Inside range'
+    table.cell(dash, 0, 3, 'Price vs channel', text_color = color.white)
+    table.cell(dash, 1, 3, channelText, text_color = color.white)
+
+    table.cell(dash, 0, 4, 'Plus haut (' + str.tostring(channelLen) + ' bougies)', text_color = color.white)
+    table.cell(dash, 1, 4, str.tostring(priorHigh, format.mintick), text_color = color.black, bgcolor = color.new(color.white, 0))
+
+    table.cell(dash, 0, 5, 'Plus bas (' + str.tostring(channelLen) + ' bougies)', text_color = color.white)
+    table.cell(dash, 1, 5, str.tostring(priorLow, format.mintick), text_color = color.black, bgcolor = color.new(color.white, 0))
+
+    inTrade = not na(openEntry)
+    table.cell(dash, 0, 6, 'Position state', text_color = color.white)
+    table.cell(dash, 1, 6, inTrade ? 'IN TRADE (' + openSide + ')' : 'FLAT', text_color = inTrade ? color.orange : color.gray)
+
+    table.cell(dash, 0, 7, 'Current SL / TP', text_color = color.white)
+    table.cell(dash, 1, 7, inTrade ? str.tostring(openStop, format.mintick) + ' / ' + str.tostring(openTarget, format.mintick) : '-', text_color = color.white)
+
+    signalText = inTrade ? 'MANAGING TRADE' : longSignal ? 'LONG NOW' : shortSignal ? 'SHORT NOW' : 'WAIT'
+    signalColor = inTrade ? color.orange : longSignal ? color.green : shortSignal ? color.red : color.gray
+    table.cell(dash, 0, 8, 'SIGNAL', text_color = color.white, bgcolor = color.new(color.black, 0))
+    table.cell(dash, 1, 8, signalText, text_color = color.white, bgcolor = color.new(signalColor, 20))
+
+    table.cell(dash, 0, 9, 'Trades Today', text_color = color.white)
+    table.cell(dash, 1, 9, str.tostring(dayTrades) + ' (' + str.tostring(dayWins) + 'W / ' + str.tostring(dayLosses) + 'L)', text_color = color.white)
+
+    table.cell(dash, 0, 10, 'Total (simulated)', text_color = color.white)
+    table.cell(dash, 1, 10, str.tostring(totalTrades) + ' (' + str.tostring(totalWins) + 'W / ' + str.tostring(totalLosses) + 'L)', text_color = color.white)
+
+    table.cell(dash, 0, 11, 'Note', text_color = color.white)
+    table.cell(dash, 1, 11, 'NOT backtested — verify with real spread/commission first', text_color = color.orange)

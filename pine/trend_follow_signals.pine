@@ -1,0 +1,315 @@
+// Trend-Following Entry Signals — built from rules.json bias_criteria
+// Beginner swing framework: 50 EMA + swing structure + ADX + RSI pullback,
+// plus robustness filters: higher-timeframe alignment, ATR volatility filter,
+// distance-from-EMA filter, and price-action confluence (Inefficient Price
+// Action = Fair Value Gap boxes drawn on chart; Efficient Price Action =
+// recent strong low-wick impulse candle in the trend direction).
+// These 5 confluence factors feed a 0-5 "signal quality score" (see
+// minQualityScore input) — a signal only fires once enough factors align.
+// This does NOT guarantee any winrate: raising the bar means fewer, more
+// selective signals, not certainty. Backtest on the Strategy Tester and/or
+// demo before using with real capital.
+// Works on 4H, 1H or 5m charts — pick the matching "Timeframe Profile" input.
+
+//@version=5
+indicator("Trend Follow Signals (rules.json)", overlay=true, max_labels_count=200)
+
+// ---------- Timeframe Profile ----------
+// Same script works on 4H, 1H or 5m — this auto-tunes the timeframe-sensitive
+// settings (EMA length, higher-timeframe reference, pullback tolerance/lookback,
+// swing/impulse lookback) so you don't have to retune everything by hand when
+// you switch chart timeframe. Pick "Custom" to control every value yourself.
+tfProfile = input.string("Swing 4H", "Timeframe Profile", options=["Swing 4H", "Day 1H", "Scalp 5m", "Custom"],
+     tooltip="Swing 4H: chart=4H, HTF filter=Daily. Day 1H: chart=1H, HTF filter=4H. Scalp 5m: chart=5m, HTF filter=1H.")
+
+emaLenCustom          = input.int(50, "EMA Length (Custom)", minval=1, group="Custom profile only")
+mtfTimeframeCustom    = input.timeframe("D", "Higher timeframe (Custom)", group="Custom profile only")
+pullbackPctCustom     = input.float(0.5, "Pullback tolerance % (Custom)", minval=0.01, group="Custom profile only")
+pullbackBarsCustom    = input.int(6, "Pullback lookback bars (Custom)", minval=1, group="Custom profile only")
+swingLookbackCustom   = input.int(20, "Swing lookback for SL (Custom)", minval=5, group="Custom profile only")
+impulseLookbackCustom = input.int(10, "Impulse lookback (Custom)", minval=1, group="Custom profile only")
+
+emaLen        = tfProfile == "Swing 4H" ? 50   : tfProfile == "Day 1H" ? 34   : tfProfile == "Scalp 5m" ? 21   : emaLenCustom
+mtfTimeframe  = tfProfile == "Swing 4H" ? "D"  : tfProfile == "Day 1H" ? "240" : tfProfile == "Scalp 5m" ? "60" : mtfTimeframeCustom
+pullbackPctRaw= tfProfile == "Swing 4H" ? 0.5  : tfProfile == "Day 1H" ? 0.35 : tfProfile == "Scalp 5m" ? 0.2  : pullbackPctCustom
+pullbackPct   = pullbackPctRaw / 100
+pullbackBars  = tfProfile == "Swing 4H" ? 6    : tfProfile == "Day 1H" ? 8    : tfProfile == "Scalp 5m" ? 10   : pullbackBarsCustom
+swingLookback = tfProfile == "Swing 4H" ? 20   : tfProfile == "Day 1H" ? 20   : tfProfile == "Scalp 5m" ? 15   : swingLookbackCustom
+impulseLookback = tfProfile == "Swing 4H" ? 10 : tfProfile == "Day 1H" ? 12   : tfProfile == "Scalp 5m" ? 15   : impulseLookbackCustom
+
+// ---------- Inputs ----------
+adxLen        = input.int(14, "ADX/DI Length", minval=1)
+adxSmooth     = input.int(14, "ADX Smoothing", minval=1)
+adxThreshold  = input.float(20, "Minimum ADX (trend strength)", minval=0)
+rsiLen        = input.int(14, "RSI Length", minval=1)
+rsiBullLevel  = input.float(45, "RSI bull pullback level")
+rsiBearLevel  = input.float(55, "RSI bear pullback level")
+pivotLeft     = input.int(5, "Pivot Left Bars", minval=1)
+pivotRight    = input.int(5, "Pivot Right Bars", minval=1)
+rrRatio       = input.float(2.0, "Reward:Risk ratio for target line", minval=0.5)
+
+// ---------- Signal quality score ----------
+// Each of the 5 confluence factors below (HTF alignment, volatility, distance
+// from EMA, FVG confluence, efficient impulse) is worth 1 point. A signal only
+// fires once its score reaches this minimum — raise it for fewer/stronger
+// signals, lower it for more/weaker ones. This replaces individual on/off
+// toggles with one adjustable quality bar.
+minQualityScore     = input.int(3, "Minimum signal quality score (0-5)", minval=0, maxval=5)
+atrLen              = input.int(14, "ATR Length")
+atrAvgLen           = input.int(50, "ATR Average Length (volatility baseline)")
+volatilityMinRatio  = input.float(0.8, "Min ATR vs its average (volatility factor)", minval=0.1)
+maxDistanceAtrMult  = input.float(2.5, "Max distance from EMA in ATRs (distance factor)", minval=0.5)
+efficientBodyRatio  = input.float(0.6, "Min body/range ratio for an 'efficient' candle", minval=0.1, maxval=0.95)
+
+// ---------- Core indicators ----------
+ema50 = ta.ema(close, emaLen)
+rsi   = ta.rsi(close, rsiLen)
+[diplus, diminus, adx] = ta.dmi(adxLen, adxSmooth)
+
+// ---------- Higher-timeframe trend filter ----------
+htfClose = request.security(syminfo.tickerid, mtfTimeframe, close, lookahead=barmerge.lookahead_off)
+htfEma   = request.security(syminfo.tickerid, mtfTimeframe, ta.ema(close, emaLen), lookahead=barmerge.lookahead_off)
+htfBullish = htfClose > htfEma
+htfBearish = htfClose < htfEma
+
+// ---------- Volatility filter (ATR) ----------
+atrVal = ta.atr(atrLen)
+atrAvg = ta.sma(atrVal, atrAvgLen)
+volatilityOk = atrVal > atrAvg * volatilityMinRatio
+
+// ---------- Distance filter (avoid chasing an already-extended move) ----------
+distFromEma = math.abs(close - ema50)
+notExtended = distFromEma <= atrVal * maxDistanceAtrMult
+
+// ---------- Inefficient Price Action: Fair Value Gap (3-bar imbalance) ----------
+bullFvg = low > high[2]
+bearFvg = high < low[2]
+
+var box bullFvgBox = na
+var box bearFvgBox = na
+var float bullFvgTop = na
+var float bullFvgBot = na
+var float bearFvgTop = na
+var float bearFvgBot = na
+
+if bullFvg
+    if not na(bullFvgBox)
+        box.delete(bullFvgBox)
+    bullFvgBox := box.new(bar_index[2], low, bar_index, high[2], border_color=color.new(color.green, 0), bgcolor=color.new(color.green, 85), extend=extend.right)
+    bullFvgTop := low
+    bullFvgBot := high[2]
+
+if bearFvg
+    if not na(bearFvgBox)
+        box.delete(bearFvgBox)
+    bearFvgBox := box.new(bar_index[2], low[2], bar_index, high, border_color=color.new(color.red, 0), bgcolor=color.new(color.red, 85), extend=extend.right)
+    bearFvgTop := low[2]
+    bearFvgBot := high
+
+// mitigation: gap is considered filled once price closes back through it
+if not na(bullFvgBot) and close < bullFvgBot
+    box.delete(bullFvgBox)
+    bullFvgBox := na
+    bullFvgTop := na
+    bullFvgBot := na
+
+if not na(bearFvgTop) and close > bearFvgTop
+    box.delete(bearFvgBox)
+    bearFvgBox := na
+    bearFvgTop := na
+    bearFvgBot := na
+
+fvgBullConfluence = not na(bullFvgBot)
+fvgBearConfluence = not na(bearFvgTop)
+
+// ---------- Efficient Price Action: strong, low-wick impulse candle ----------
+candleRange = high - low
+candleBody  = math.abs(close - open)
+bodyRatio   = candleRange > 0 ? candleBody / candleRange : 0
+efficientBullCandle = close > open and bodyRatio >= efficientBodyRatio
+efficientBearCandle = close < open and bodyRatio >= efficientBodyRatio
+hadEfficientBullImpulse = ta.barssince(efficientBullCandle) <= impulseLookback
+hadEfficientBearImpulse = ta.barssince(efficientBearCandle) <= impulseLookback
+
+// ---------- Swing structure (higher highs/lows vs lower highs/lows) ----------
+ph = ta.pivothigh(high, pivotLeft, pivotRight)
+pl = ta.pivotlow(low, pivotLeft, pivotRight)
+
+var float ph1 = na
+var float ph2 = na
+var float pl1 = na
+var float pl2 = na
+
+if not na(ph)
+    ph2 := ph1
+    ph1 := ph
+if not na(pl)
+    pl2 := pl1
+    pl1 := pl
+
+structureBullish = not na(ph1) and not na(ph2) and not na(pl1) and not na(pl2) and ph1 > ph2 and pl1 > pl2
+structureBearish = not na(ph1) and not na(ph2) and not na(pl1) and not na(pl2) and ph1 < ph2 and pl1 < pl2
+
+// ---------- Trend bias (matches rules.json bias_criteria) ----------
+isBullTrend = close > ema50 and structureBullish and adx > adxThreshold
+isBearTrend = close < ema50 and structureBearish and adx > adxThreshold
+
+// ---------- Pullback-to-EMA detection ----------
+nearEma = math.abs(low - ema50) <= ema50 * pullbackPct or math.abs(high - ema50) <= ema50 * pullbackPct
+pulledBackRecently = ta.barssince(nearEma) <= pullbackBars
+
+// ---------- Signal quality score (0-5 confluence points) ----------
+scoreLong  = (htfBullish ? 1 : 0) + (volatilityOk ? 1 : 0) + (notExtended ? 1 : 0) +
+     (fvgBullConfluence ? 1 : 0) + (hadEfficientBullImpulse ? 1 : 0)
+scoreShort = (htfBearish ? 1 : 0) + (volatilityOk ? 1 : 0) + (notExtended ? 1 : 0) +
+     (fvgBearConfluence ? 1 : 0) + (hadEfficientBearImpulse ? 1 : 0)
+
+// ---------- Entry conditions ----------
+longSignal  = isBullTrend and pulledBackRecently and ta.crossover(rsi, rsiBullLevel) and scoreLong >= minQualityScore
+shortSignal = isBearTrend and pulledBackRecently and ta.crossunder(rsi, rsiBearLevel) and scoreShort >= minQualityScore
+
+// ---------- Stop / target levels (structure-based, not arbitrary) ----------
+stopLong  = ta.lowest(low, swingLookback)
+stopShort = ta.highest(high, swingLookback)
+
+// ---------- Simulated trade outcome tracking ----------
+// This indicator has no execution engine, so wins/losses here are simulated:
+// one hypothetical trade at a time, closed when price touches its SL or TP.
+// If both could be hit on the same bar, SL is assumed first (conservative).
+// For real fill-accurate stats, use trend_follow_strategy.pine's Strategy Tester.
+var float openEntry  = na
+var float openStop   = na
+var float openTarget = na
+var string openSide  = na
+
+var int dayTrades   = 0
+var int dayWins     = 0
+var int dayLosses   = 0
+var int totalTrades = 0
+var int totalWins   = 0
+var int totalLosses = 0
+
+if ta.change(dayofmonth(time)) != 0
+    dayTrades := 0
+    dayWins   := 0
+    dayLosses := 0
+
+if na(openEntry) and longSignal
+    openEntry  := close
+    openStop   := stopLong
+    openTarget := close + (close - stopLong) * rrRatio
+    openSide   := "long"
+else if na(openEntry) and shortSignal
+    openEntry  := close
+    openStop   := stopShort
+    openTarget := close - (stopShort - close) * rrRatio
+    openSide   := "short"
+
+if not na(openEntry)
+    if openSide == "long" and low <= openStop
+        dayTrades += 1
+        dayLosses += 1
+        totalTrades += 1
+        totalLosses += 1
+        openEntry := na
+    else if openSide == "long" and high >= openTarget
+        dayTrades += 1
+        dayWins += 1
+        totalTrades += 1
+        totalWins += 1
+        openEntry := na
+    else if openSide == "short" and high >= openStop
+        dayTrades += 1
+        dayLosses += 1
+        totalTrades += 1
+        totalLosses += 1
+        openEntry := na
+    else if openSide == "short" and low <= openTarget
+        dayTrades += 1
+        dayWins += 1
+        totalTrades += 1
+        totalWins += 1
+        openEntry := na
+
+// ---------- Plots ----------
+plot(ema50, "EMA 50", color=color.new(color.blue, 0), linewidth=2)
+bgcolor(isBullTrend ? color.new(color.green, 92) : isBearTrend ? color.new(color.red, 92) : na)
+
+plotshape(longSignal, title="Long Signal", style=shape.triangleup, location=location.belowbar,
+     color=color.new(color.green, 0), size=size.small)
+plotshape(shortSignal, title="Short Signal", style=shape.triangledown, location=location.abovebar,
+     color=color.new(color.red, 0), size=size.small)
+
+if longSignal
+    riskDist = close - stopLong
+    targetLong = close + riskDist * rrRatio
+    label.new(bar_index, low, "LONG (Quality " + str.tostring(scoreLong) + "/5)\nSL: " + str.tostring(stopLong, format.mintick) +
+         "\nTP: " + str.tostring(targetLong, format.mintick),
+         style=label.style_label_up, color=color.new(color.green, 0), textcolor=color.white, size=size.small)
+
+if shortSignal
+    riskDist = stopShort - close
+    targetShort = close - riskDist * rrRatio
+    label.new(bar_index, high, "SHORT (Quality " + str.tostring(scoreShort) + "/5)\nSL: " + str.tostring(stopShort, format.mintick) +
+         "\nTP: " + str.tostring(targetShort, format.mintick),
+         style=label.style_label_down, color=color.new(color.red, 0), textcolor=color.white, size=size.small)
+
+alertcondition(longSignal, title="Long Signal", message="Trend-follow LONG signal on {{ticker}} {{interval}}")
+alertcondition(shortSignal, title="Short Signal", message="Trend-follow SHORT signal on {{ticker}} {{interval}}")
+
+// ---------- Dashboard table ----------
+var table dash = table.new(position.top_right, 2, 15, border_width=1, bgcolor=color.new(color.black, 60))
+
+if barstate.islast
+    table.cell(dash, 0, 0, "TREND FOLLOW DASHBOARD", text_color=color.white, bgcolor=color.new(color.blue, 0), text_size=size.small)
+    table.cell(dash, 1, 0, tfProfile, text_color=color.white, bgcolor=color.new(color.blue, 0), text_size=size.small)
+
+    biasText  = isBullTrend ? "BULLISH" : isBearTrend ? "BEARISH" : "NEUTRAL"
+    biasColor = isBullTrend ? color.green : isBearTrend ? color.red : color.gray
+    table.cell(dash, 0, 1, "Bias", text_color=color.white)
+    table.cell(dash, 1, 1, biasText, text_color=color.white, bgcolor=color.new(biasColor, 30))
+
+    table.cell(dash, 0, 2, "Price vs EMA", text_color=color.white)
+    table.cell(dash, 1, 2, close > ema50 ? "Above" : "Below", text_color = close > ema50 ? color.green : color.red)
+
+    table.cell(dash, 0, 3, "ADX (min " + str.tostring(adxThreshold) + ")", text_color=color.white)
+    table.cell(dash, 1, 3, str.tostring(adx, "#.##") + (adx > adxThreshold ? " OK" : " weak"), text_color = adx > adxThreshold ? color.green : color.red)
+
+    table.cell(dash, 0, 4, "RSI", text_color=color.white)
+    table.cell(dash, 1, 4, str.tostring(rsi, "#.##"), text_color=color.white)
+
+    htfOk = isBullTrend ? htfBullish : isBearTrend ? htfBearish : false
+    table.cell(dash, 0, 5, "HTF Aligned (" + mtfTimeframe + ")", text_color=color.white)
+    table.cell(dash, 1, 5, htfOk ? "Yes" : "No", text_color = htfOk ? color.green : color.red)
+
+    table.cell(dash, 0, 6, "Volatility", text_color=color.white)
+    table.cell(dash, 1, 6, volatilityOk ? "OK" : "Weak", text_color = volatilityOk ? color.green : color.red)
+
+    table.cell(dash, 0, 7, "Distance from EMA", text_color=color.white)
+    table.cell(dash, 1, 7, notExtended ? "OK" : "Extended", text_color = notExtended ? color.green : color.red)
+
+    fvgOk = isBullTrend ? fvgBullConfluence : isBearTrend ? fvgBearConfluence : false
+    table.cell(dash, 0, 8, "FVG Confluence", text_color=color.white)
+    table.cell(dash, 1, 8, fvgOk ? "Active" : "None", text_color = fvgOk ? color.green : color.red)
+
+    effOk = isBullTrend ? hadEfficientBullImpulse : isBearTrend ? hadEfficientBearImpulse : false
+    table.cell(dash, 0, 9, "Efficient Impulse", text_color=color.white)
+    table.cell(dash, 1, 9, effOk ? "Yes" : "No", text_color = effOk ? color.green : color.red)
+
+    curScore = isBullTrend ? scoreLong : isBearTrend ? scoreShort : 0
+    table.cell(dash, 0, 10, "Quality Score", text_color=color.white)
+    table.cell(dash, 1, 10, str.tostring(curScore) + "/5 (min " + str.tostring(minQualityScore) + ")", text_color = curScore >= minQualityScore ? color.green : color.orange)
+
+    table.cell(dash, 0, 11, "Pulled back to EMA", text_color=color.white)
+    table.cell(dash, 1, 11, pulledBackRecently ? "Yes" : "No", text_color = pulledBackRecently ? color.green : color.gray)
+
+    signalText  = longSignal ? "LONG NOW" : shortSignal ? "SHORT NOW" : "WAIT"
+    signalColor = longSignal ? color.green : shortSignal ? color.red : color.gray
+    table.cell(dash, 0, 12, "SIGNAL", text_color=color.white, bgcolor=color.new(color.black, 0), text_size=size.normal)
+    table.cell(dash, 1, 12, signalText, text_color=color.white, bgcolor=color.new(signalColor, 20), text_size=size.normal)
+
+    table.cell(dash, 0, 13, "Trades Today", text_color=color.white)
+    table.cell(dash, 1, 13, str.tostring(dayTrades) + " (" + str.tostring(dayWins) + "W / " + str.tostring(dayLosses) + "L)", text_color=color.white)
+
+    table.cell(dash, 0, 14, "Total (simulated)", text_color=color.white)
+    table.cell(dash, 1, 14, str.tostring(totalTrades) + " (" + str.tostring(totalWins) + "W / " + str.tostring(totalLosses) + "L)", text_color=color.white)
