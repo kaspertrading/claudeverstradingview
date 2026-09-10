@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "claudeverstradingview": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["C:/Users/MAJOR/claudeverstradingview/src/server.js"]
+    }
+  }
+}

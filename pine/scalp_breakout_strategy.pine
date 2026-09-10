@@ -1,0 +1,150 @@
+// Scalping Breakout — backtestable strategy() version of scalp_breakout.pine
+// Same entry logic: short Donchian channel + EMA trend + ADX filter, fixed
+// ATR-based SL/TP (no trailing), forced exit after max-hold bars.
+//
+// NOT pre-validated — no performance claim is made anywhere in this file.
+// Run it yourself in the Strategy Tester and read the actual results.
+//
+// REALITY CHECK before you trust any number this produces:
+//   - TradingView often does NOT have 3 years of clean 1-5min history for
+//     every symbol/broker feed, and testing that much intrabar data usually
+//     requires a paid plan ("Deep Backtesting"). If your account can't reach
+//     back that far, the tester silently starts from whatever bar IS
+//     available — check the actual start date in the Strategy Tester's
+//     "Overview" tab, don't assume the date range below was honored.
+//   - Commission/spread below are a rough estimate, not your real broker's
+//     numbers on Exness/XM/HFM. Scalping profitability is extremely
+//     sensitive to this — adjust to match your actual account before
+//     trusting the profit factor.
+//
+//@version=5
+strategy('Scalp Breakout Strategy (unvalidated)', overlay = true,
+     initial_capital = 100, default_qty_type = strategy.fixed, default_qty_value = 1,
+     commission_type = strategy.commission.percent, commission_value = 0.05,
+     calc_on_every_tick = false)
+
+// ---------- Date range filter ----------
+startDate = input.time(timestamp('2023-09-01 00:00'), 'Backtest Start')
+endDate   = input.time(timestamp('2026-09-10 00:00'), 'Backtest End')
+inWindow  = time >= startDate and time <= endDate
+
+// ---------- Inputs (same as scalp_breakout.pine) ----------
+channelLen   = input.int(8, 'Donchian Channel Length (bars)', group = 'Entry')
+trendEmaLen  = input.int(20, 'Trend EMA length', group = 'Entry')
+adxLen       = input.int(14, 'ADX Length', group = 'Entry')
+adxMin       = input.float(15.0, 'Minimum ADX (trend strength)', group = 'Entry')
+atrLen       = input.int(14, 'ATR Length', group = 'Entry')
+slAtrMult    = input.float(1.0, 'Stop Loss = ATR x this', group = 'Entry')
+tpRR         = input.float(1.5, 'Take Profit reward:risk (fixed)', group = 'Entry')
+maxHoldBars  = input.int(15, 'Max bars to hold before forced exit', minval = 1, group = 'Entry')
+riskPct      = input.float(1.0, 'Risk % of equity per trade', minval = 0.1, group = 'Risk') / 100
+
+// ---------- Core indicators ----------
+priorHigh = ta.highest(high, channelLen)[1]
+priorLow  = ta.lowest(low, channelLen)[1]
+trendEma  = ta.ema(close, trendEmaLen)
+[diplus, diminus, adx] = ta.dmi(adxLen, adxLen)
+atr = ta.atr(atrLen)
+
+isBullTrend = close > trendEma
+isBearTrend = close < trendEma
+trendOk     = adx > adxMin
+
+breakoutUp   = close > priorHigh
+breakoutDown = close < priorLow
+
+longSignal  = trendOk and breakoutUp and isBullTrend and inWindow
+shortSignal = trendOk and breakoutDown and isBearTrend and inWindow
+
+// ---------- Position sizing from 1% equity risk ----------
+longRiskDist  = atr * slAtrMult
+shortRiskDist = atr * slAtrMult
+longQty  = longRiskDist  > 0 ? (strategy.equity * riskPct) / longRiskDist  : 0
+shortQty = shortRiskDist > 0 ? (strategy.equity * riskPct) / shortRiskDist : 0
+
+// ---------- Track bars held for the max-hold forced exit ----------
+var int entryBarIndex = na
+
+if strategy.position_size == 0
+    entryBarIndex := na
+
+if longSignal and strategy.position_size == 0 and longQty > 0
+    stopLong = close - atr * slAtrMult
+    targetLong = close + atr * slAtrMult * tpRR
+    strategy.entry('Long', strategy.long, qty = longQty)
+    strategy.exit('Long Exit', 'Long', stop = stopLong, limit = targetLong)
+    entryBarIndex := bar_index
+
+if shortSignal and strategy.position_size == 0 and shortQty > 0
+    stopShort = close + atr * slAtrMult
+    targetShort = close - atr * slAtrMult * tpRR
+    strategy.entry('Short', strategy.short, qty = shortQty)
+    strategy.exit('Short Exit', 'Short', stop = stopShort, limit = targetShort)
+    entryBarIndex := bar_index
+
+// forced exit once max hold is reached
+if strategy.position_size != 0 and not na(entryBarIndex) and (bar_index - entryBarIndex) >= maxHoldBars
+    strategy.close_all(comment = 'Max hold reached')
+    entryBarIndex := na
+
+// close everything once outside the test window
+if not inWindow
+    strategy.close_all()
+
+// ---------- Plots ----------
+plot(priorHigh, 'Channel High', color = color.black, linewidth = 2)
+plot(priorLow, 'Channel Low', color = color.black, linewidth = 2)
+plot(trendEma, 'Trend EMA', color = color.new(color.blue, 30), linewidth = 1)
+plotshape(longSignal and strategy.position_size == 0, style = shape.triangleup, location = location.belowbar, color = color.new(color.green, 0), size = size.small)
+plotshape(shortSignal and strategy.position_size == 0, style = shape.triangledown, location = location.abovebar, color = color.new(color.red, 0), size = size.small)
+
+// ---------- Trade outcome tracking (from actual backtest fills) ----------
+var int dayTrades = 0
+var int dayWins   = 0
+var int dayLosses = 0
+
+if barstate.islast
+    dayTrades := 0
+    dayWins   := 0
+    dayLosses := 0
+    for i = 0 to strategy.closedtrades - 1
+        exitTime = strategy.closedtrades.exit_time(i)
+        if year(exitTime) == year(time) and month(exitTime) == month(time) and dayofmonth(exitTime) == dayofmonth(time)
+            dayTrades += 1
+            if strategy.closedtrades.profit(i) > 0
+                dayWins += 1
+            else
+                dayLosses += 1
+
+// ---------- Dashboard ----------
+var table dash = table.new(position.top_right, 2, 9, border_width = 1, bgcolor = color.new(color.black, 60))
+
+if barstate.islast
+    table.cell(dash, 0, 0, 'SCALP BACKTEST (unvalidated)', text_color = color.white, bgcolor = color.new(color.orange, 10), text_size = size.small)
+    table.cell(dash, 1, 0, syminfo.ticker + ' ' + timeframe.period, text_color = color.white, bgcolor = color.new(color.orange, 10), text_size = size.small)
+
+    table.cell(dash, 0, 1, 'Plus haut (' + str.tostring(channelLen) + ' bougies)', text_color = color.white)
+    table.cell(dash, 1, 1, str.tostring(priorHigh, format.mintick), text_color = color.black, bgcolor = color.new(color.white, 0))
+
+    table.cell(dash, 0, 2, 'Plus bas (' + str.tostring(channelLen) + ' bougies)', text_color = color.white)
+    table.cell(dash, 1, 2, str.tostring(priorLow, format.mintick), text_color = color.black, bgcolor = color.new(color.white, 0))
+
+    table.cell(dash, 0, 3, 'Trades Today', text_color = color.white)
+    table.cell(dash, 1, 3, str.tostring(dayTrades) + ' (' + str.tostring(dayWins) + 'W / ' + str.tostring(dayLosses) + 'L)', text_color = color.white)
+
+    table.cell(dash, 0, 4, 'Total closed trades', text_color = color.white)
+    table.cell(dash, 1, 4, str.tostring(strategy.closedtrades) + ' (' + str.tostring(strategy.wintrades) + 'W / ' + str.tostring(strategy.losstrades) + 'L)', text_color = color.white)
+
+    wr = strategy.closedtrades > 0 ? strategy.wintrades / float(strategy.closedtrades) * 100 : na
+    table.cell(dash, 0, 5, 'Win rate', text_color = color.white)
+    table.cell(dash, 1, 5, na(wr) ? '-' : str.tostring(wr, '#.#') + '%', text_color = color.white)
+
+    pf = strategy.grossloss != 0 ? strategy.grossprofit / math.abs(strategy.grossloss) : na
+    table.cell(dash, 0, 6, 'Profit factor', text_color = color.white)
+    table.cell(dash, 1, 6, na(pf) ? '-' : str.tostring(pf, '#.##'), text_color = na(pf) ? color.white : pf >= 1 ? color.green : color.red)
+
+    table.cell(dash, 0, 7, 'Net profit', text_color = color.white)
+    table.cell(dash, 1, 7, str.tostring(strategy.netprofit, '#.##') + ' ' + (strategy.netprofit >= 0 ? '(gain)' : '(perte)'), text_color = strategy.netprofit >= 0 ? color.green : color.red)
+
+    table.cell(dash, 0, 8, 'Check', text_color = color.white)
+    table.cell(dash, 1, 8, 'Verify real start date in Overview tab', text_color = color.orange)
