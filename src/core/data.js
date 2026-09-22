@@ -2,6 +2,7 @@
  * Core data access logic.
  */
 import { evaluate, evaluateAsync, KNOWN_PATHS } from '../connection.js';
+import { resolutionSeconds, spacingStats, spacingMatches } from './chart.js';
 
 const MAX_OHLCV_BARS = 500;
 const MAX_TRADES = 20;
@@ -59,6 +60,49 @@ function buildGraphicsJS(collectionName, mapKey, filter) {
   `;
 }
 
+// The chart can report one resolution while still holding bars of another, so
+// callers are told what the bars ACTUALLY are rather than what was asked for.
+//
+// The spacing is taken across the whole run, never from the last pair: that gap
+// is the one most likely to straddle a weekend or a session break, and flagging
+// fresh data as stale every Monday would turn the warning into noise — which is
+// exactly how the original silent-stale-data bug would slip back in.
+async function resolutionCheck(bars) {
+  if (!bars || bars.length < 3) {
+    return { verified: false, reason: 'not_enough_bars',
+      note: 'Fewer than 3 bars loaded: spacing cannot be measured.' };
+  }
+  const stats = spacingStats(bars.map(b => b.time));
+  const declared = await evaluate(`
+    (function() { try { return String(window.TradingViewApi._activeChartWidgetWV.value().resolution()); }
+      catch (e) { return null; } })()
+  `);
+  const expected = declared ? resolutionSeconds(declared) : null;
+  const matches = spacingMatches(stats, expected);
+
+  const out = {
+    verified: matches === true,
+    bar_spacing_s: stats ? stats.median : null,     // typical gap, session breaks excluded
+    min_spacing_s: stats ? stats.min : null,
+    last_gap_s: bars[bars.length - 1].time - bars[bars.length - 2].time,
+    chart_resolution: declared,
+    expected_spacing_s: expected,
+  };
+
+  if (matches === null) {
+    // Unverifiable is NOT the same as wrong — say which one it is.
+    out.reason = declared == null ? 'resolution_unreadable' : 'resolution_not_measurable';
+    out.note = declared == null
+      ? 'The chart resolution could not be read, so these bars could not be checked. They may still be correct.'
+      : 'Resolution "' + declared + '" has no fixed bar length (monthly or unparseable), so these bars could not be checked. They may still be correct.';
+  } else if (matches === false) {
+    out.reason = 'stale_data';
+    out.warning = 'STALE DATA: chart says ' + declared + ' (' + expected + 's per bar) but the bars are typically '
+      + stats.median + 's apart (smallest gap ' + stats.min + 's). Reload the timeframe before trusting these values.';
+  }
+
+  return out;
+}
 export async function getOhlcv({ count, summary } = {}) {
   const limit = Math.min(count || 100, MAX_OHLCV_BARS);
   let data;
@@ -90,8 +134,10 @@ export async function getOhlcv({ count, summary } = {}) {
     const volumes = bars.map(b => b.volume);
     const first = bars[0];
     const last = bars[bars.length - 1];
+    const check = await resolutionCheck(bars);
     return {
       success: true, bar_count: bars.length,
+      resolution_check: check,
       period: { from: first.time, to: last.time },
       open: first.open, close: last.close,
       high: Math.max(...highs), low: Math.min(...lows),
@@ -103,7 +149,8 @@ export async function getOhlcv({ count, summary } = {}) {
     };
   }
 
-  return { success: true, bar_count: data.bars.length, total_available: data.total_bars, source: data.source, bars: data.bars };
+  const check = await resolutionCheck(data.bars);
+  return { success: true, bar_count: data.bars.length, total_available: data.total_bars, source: data.source, resolution_check: check, bars: data.bars };
 }
 
 export async function getIndicator({ entity_id }) {
@@ -246,13 +293,18 @@ export async function getQuote({ symbol } = {}) {
   const data = await evaluate(`
     (function() {
       var api = ${CHART_API};
-      var sym = '${symbol || ''}';
-      if (!sym) { try { sym = api.symbol(); } catch(e) {} }
-      if (!sym) { try { sym = api.symbolExt().symbol; } catch(e) {} }
+      // The bars read below ALWAYS come from the active chart. A requested
+      // symbol therefore cannot be used as the label: doing so returned the
+      // chart's prices under someone else's name (asking for FX:EURUSD gave
+      // ChainLink quotes tagged "FX:EURUSD"). Report what the chart holds and
+      // let the caller compare.
+      var sym = '';
+      try { sym = api.symbol() || ''; } catch(e) {}
+      if (!sym) { try { sym = (api.symbolExt() || {}).symbol || ''; } catch(e) {} }
       var ext = {};
       try { ext = api.symbolExt() || {}; } catch(e) {}
       var bars = ${BARS_PATH};
-      var quote = { symbol: sym };
+      var quote = { symbol: sym, symbole_du_graphique: sym };
       if (bars && typeof bars.lastIndex === 'function') {
         var last = bars.valueAt(bars.lastIndex());
         if (last) { quote.time = last[0]; quote.open = last[1]; quote.high = last[2]; quote.low = last[3]; quote.close = last[4]; quote.last = last[4]; quote.volume = last[5] || 0; }
@@ -274,6 +326,21 @@ export async function getQuote({ symbol } = {}) {
     })()
   `);
   if (!data || (!data.last && !data.close)) throw new Error('Could not retrieve quote. The chart may still be loading.');
+  // Exact match on the ticker segment: indexOf() would accept "BTCUSD" while
+  // the chart still shows "BTCUSDT", i.e. the wrong instrument.
+  const ticker = (s) => String(s == null ? '' : s).split(':').pop().toUpperCase();
+  if (symbol && ticker(symbol) !== ticker(data.symbol)) {
+    return {
+      success: false,
+      error: 'Le graphique affiche ' + data.symbol + ', pas ' + symbol + '. Cet outil lit les bougies du graphique actif: '
+        + 'renvoyer ce prix sous l etiquette ' + symbol + ' donnerait un cours faux presente comme vrai. '
+        + 'Appeler chart_set_symbol("' + symbol + '") d abord, ou appeler quote_get sans symbole pour coter le graphique tel quel.',
+      symbole_demande: symbol,
+      symbole_du_graphique: data.symbol,
+      prix_du_graphique: data.last != null ? data.last : data.close,
+      description_du_graphique: data.description,
+    };
+  }
   return { success: true, ...data };
 }
 
